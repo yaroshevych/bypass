@@ -154,7 +154,11 @@ Run 'bypass help run' for command options.`)
 		outputIsTTY = isatty.IsTerminal(file.Fd()) || isatty.IsCygwinTerminal(file.Fd())
 	}
 	terminal := ui.NewKittyTerminal(stdout, outputIsTTY && ui.KittyGraphicsAvailable())
-	m := ui.New(ui.Options{KittyTerminal: terminal, Backend: vaultBackend, Store: store, InitialPath: path, Context: ctx, Settings: settings, ReadOnly: *readOnly, Clipboard: clipboard.New(clipboard.NewSystem()), Warning: warning, SaveSettings: saveSettings})
+	clipboardDriver := clipboard.NewSystem()
+	if outputIsTTY && (os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != "") {
+		clipboardDriver = clipboard.NewOSC52(terminal)
+	}
+	m := ui.New(ui.Options{KittyTerminal: terminal, Backend: vaultBackend, Store: store, InitialPath: path, Context: ctx, Settings: settings, ReadOnly: *readOnly, Clipboard: clipboard.New(clipboardDriver), Warning: warning, SaveSettings: saveSettings})
 	defer func() {
 		m.Close()
 		if m.CleanupError() != nil {

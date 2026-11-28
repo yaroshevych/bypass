@@ -1496,7 +1496,7 @@ func groupLabel(path string) string {
 	return safe(path)
 }
 func (m *Model) clipboardStatus() string {
-	if m.clipboardExpires.IsZero() {
+	if m.clipboardExpires.IsZero() || (m.clipboard != nil && !m.clipboard.HasCleanup()) {
 		return ""
 	}
 	remaining := int(m.clipboardExpires.Sub(m.now()).Seconds() + 0.999)

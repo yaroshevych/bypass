@@ -21,6 +21,17 @@ type Manager struct {
 
 func New(driver Driver) *Manager { return &Manager{driver: driver} }
 
+// HasCleanup reports whether the driver can safely clear a copied value.
+func (m *Manager) HasCleanup() bool {
+	if m == nil || m.driver == nil {
+		return false
+	}
+	if d, ok := m.driver.(interface{ NoCleanup() bool }); ok && d.NoCleanup() {
+		return false
+	}
+	return true
+}
+
 // Forget drops ownership without reading or changing the system clipboard.
 func (m *Manager) Forget() {
 	if m == nil {
@@ -133,6 +144,9 @@ func (m *Manager) Expire(ctx context.Context, now time.Time) (bool, error) {
 func (m *Manager) clearLocked(ctx context.Context) error {
 	defer m.dropOwned()
 	if !m.hasOwned {
+		return nil
+	}
+	if d, ok := m.driver.(interface{ NoCleanup() bool }); ok && d.NoCleanup() {
 		return nil
 	}
 	if err := contextError(ctx); err != nil {

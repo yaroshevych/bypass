@@ -4,6 +4,7 @@ import (
 	wipebuf "bypass/internal/secret"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"os/exec"
 	"runtime"
@@ -34,6 +35,27 @@ type systemDriver struct {
 }
 
 type unavailableDriver struct{}
+
+// NewOSC52 creates a write-only terminal clipboard driver. The writer should
+// serialize output with the terminal renderer.
+func NewOSC52(writer interface{ WriteClipboard([]byte) error }) Driver {
+	return osc52Driver{writer: writer}
+}
+
+type osc52Driver struct {
+	writer interface{ WriteClipboard([]byte) error }
+}
+
+func (osc52Driver) Read(context.Context) ([]byte, error) { return nil, ErrUnavailable }
+func (d osc52Driver) Write(ctx context.Context, value []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	sequence := []byte("\x1b]52;c;" + base64.StdEncoding.EncodeToString(value) + "\x07")
+	defer wipebuf.Wipe(sequence)
+	return d.writer.WriteClipboard(sequence)
+}
+func (osc52Driver) NoCleanup() bool { return true }
 
 func NewSystem() Driver {
 	return newSystemForOS(runtime.GOOS)

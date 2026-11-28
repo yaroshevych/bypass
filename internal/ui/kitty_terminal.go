@@ -150,6 +150,15 @@ func (t *KittyTerminal) Write(p []byte) (int, error) {
 	}
 }
 
+// WriteClipboard sends a terminal control sequence through the same lock used
+// by the renderer so OSC 52 cannot be interleaved with a frame.
+func (t *KittyTerminal) WriteClipboard(sequence []byte) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, err := kittyStrictWriter{t.out}.Write(sequence)
+	return err
+}
+
 func (t *KittyTerminal) writePreviewLocked() error {
 	// Save/restore the renderer's cursor. C=1 prevents Kitty moving it.
 	out := kittyStrictWriter{t.out}
