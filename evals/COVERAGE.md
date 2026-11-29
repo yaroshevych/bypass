@@ -30,9 +30,11 @@ in-process backend. KeePassXC interoperability checks are optional oracle checks
   PIN protection and configurable inactivity, and full locking.
 - Platform, workspace, search, privacy, and clipboard packages have independent
   tests. Clipboard journeys use an isolated file-backed driver.
-- Stored password copies use native `clip` without returning plaintext to Bypass.
-  Rapid selection changes, no clipboard readback, and no automatic clearing are
-  checked with private clipboard fixtures. Other fields retain managed cleanup.
+- [Password copies](use_actions_integration_test.go) check the managed clipboard
+  countdown, expiry and preservation of externally replaced contents.
+- [Custom fields](custom_fields_integration_test.go) exercise mouse selection,
+  concealment, Ctrl+R reveal and remasking, save, lock and reopen in Classic
+  and Compact.
 
 Mouse tests locate visible text independently of production hit-test coordinates.
 Layout changes must preserve the correspondence between visible rows and clicks.

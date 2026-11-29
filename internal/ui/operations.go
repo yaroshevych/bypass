@@ -411,8 +411,7 @@ func (m *Model) leaveEditor(action func() tea.Cmd) tea.Cmd {
 	return nil
 }
 func (m *Model) editorKey(k tea.KeyMsg) tea.Cmd {
-	switch k.String() {
-	case "ctrl+r":
+	if k.String() == keyReload && !m.editor.customEdit {
 		if s := m.ws.ActiveSession(); s != nil {
 			return m.requestReload(s.ID)
 		}
