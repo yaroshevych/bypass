@@ -877,10 +877,10 @@ func (m *Model) updateOperation(msg tea.Msg) (tea.Cmd, bool) {
 		m.dialog.err = ""
 		return nil, true
 	case copiedMsg:
-		if msg.id != m.clipGeneration {
-			return nil, true
-		}
 		if msg.err != nil {
+			if msg.id != m.clipGeneration {
+				return nil, true
+			}
 			if errors.Is(msg.err, session.ErrChanged) {
 				m.setNotice("vault changed · try copy again", true)
 			} else if errors.Is(msg.err, session.ErrLocked) {
@@ -894,8 +894,12 @@ func (m *Model) updateOperation(msg tea.Msg) (tea.Cmd, bool) {
 			}
 			return nil, true
 		}
-		m.clipboardExpires = msg.expires
-		m.setNotice(msg.label+" copied", false)
+		// Every successful write needs a timer, even when a newer request
+		// superseded its feedback but failed before replacing the clipboard.
+		if msg.id == m.clipGeneration {
+			m.clipboardExpires = msg.expires
+			m.setNotice(msg.label+" copied", false)
+		}
 		id := msg.id
 		delay := max(time.Duration(0), msg.expires.Sub(m.now()))
 		return tea.Tick(delay, func(now time.Time) tea.Msg { return clipboardExpiryMsg{id, now} }), true
@@ -941,10 +945,10 @@ func (m *Model) updateOperation(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case clipboardExpiryMsg:
-		if msg.id != m.clipGeneration {
-			return nil, true
+		// Expire checks the current owner's deadline and clipboard contents.
+		if msg.id == m.clipGeneration {
+			m.clipboardExpires = time.Time{}
 		}
-		m.clipboardExpires = time.Time{}
 		manager := m.clipboard
 		return func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)

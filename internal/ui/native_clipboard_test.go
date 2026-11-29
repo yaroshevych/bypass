@@ -67,3 +67,29 @@ func TestPasswordCopyDoesNotFallBackWhenResolutionFails(t *testing.T) {
 		t.Fatal("failed password resolution wrote to the clipboard")
 	}
 }
+
+func TestSupersededPasswordCopyStillExpiresAfterNextCopyFails(t *testing.T) {
+	m, backend := operationModel(t)
+	driver := &observedClipboard{}
+	m.clipboard = clipboard.New(driver)
+	// The driver finished, but the event loop receives a second key first.
+	first := m.copyField("Password")().(copiedMsg)
+	if first.err != nil || len(driver.value) == 0 {
+		t.Fatal("first write did not complete")
+	}
+	backend.failure = vault.ErrWrite
+	second := m.copyField("Password")
+	_, timer := m.Update(first)
+	m.Update(second())
+	if timer == nil {
+		t.Fatal("superseded write lost its cleanup timer")
+	}
+	_, clearCmd := m.Update(clipboardExpiryMsg{id: first.id, now: first.expires})
+	if clearCmd == nil {
+		t.Fatal("old timer did not check clipboard ownership")
+	}
+	m.Update(clearCmd())
+	if len(driver.value) != 0 {
+		t.Fatal("owned clipboard survived expiry")
+	}
+}
