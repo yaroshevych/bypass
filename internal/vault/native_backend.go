@@ -754,7 +754,7 @@ func nativeEntry(e *gok.Entry, gid, path string, recycled, details bool) Entry {
 	if e.Times.ExpiryTime != nil {
 		expires = e.Times.ExpiryTime.Time
 	}
-	out := Entry{UUID: uuidString(e.UUID), GroupUUID: gid, GroupPath: path, Recycled: recycled, Created: created, Modified: modified, Expires: expires, ExpiryEnabled: e.Times.Expires.Bool, DetailsLoaded: details, Tags: splitTags(e.Tags), HistoryCount: len(e.Histories)}
+	out := Entry{UUID: uuidString(e.UUID), GroupUUID: gid, GroupPath: path, Recycled: recycled, Created: created, Modified: modified, Expires: expires, ExpiryEnabled: e.Times.Expires.Bool, DetailsLoaded: details, Tags: splitTags(e.Tags)}
 	for _, bin := range e.Binaries {
 		out.AttachmentNames = append(out.AttachmentNames, bin.Name)
 	}
@@ -785,6 +785,7 @@ func nativeEntry(e *gok.Entry, gid, path string, recycled, details bool) Entry {
 	}
 	for _, history := range e.Histories {
 		for i := range history.Entries {
+			out.HistoryCount++
 			snapshot := nativeEntry(&history.Entries[i], gid, path, recycled, true)
 			snapshot.HistoryCount = 0
 			snapshot.History = nil
@@ -1227,8 +1228,14 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 			return nil, ErrUnsupported
 		}
 		snapshot := e.Clone()
+		snapshot.UUID = e.UUID
 		snapshot.Histories = nil
-		e.Histories = append(e.Histories, gok.History{Entries: []gok.Entry{snapshot}})
+		if len(e.Histories) == 0 {
+			e.Histories = append(e.Histories, gok.History{})
+		}
+		h := &e.Histories[len(e.Histories)-1]
+		h.Entries = append(h.Entries, snapshot)
+		e.Times.LastModificationTime = nativeTimestamp()
 		fillNativeValues(e, change.Values)
 		if change.CustomFields != nil {
 			for i := range e.Values {
@@ -1261,6 +1268,7 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 			return nil, ErrUnsupported
 		}
 		moved := *e
+		moved.Times.LocationChanged = nativeTimestamp()
 		removeNativeEntry(sg, e)
 		dg.Entries = append(dg.Entries, moved)
 	case MoveGroup:
@@ -1270,6 +1278,7 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 		}
 		parentUUID := selection.sourceGroup.ParentUUID
 		moved := *g
+		moved.Times.LocationChanged = nativeTimestamp()
 		if parentUUID == "" {
 			if !removeNativeRootGroup(s.db, g) {
 				return nil, ErrUnsupported
@@ -1297,9 +1306,11 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 				return nil, ErrUnsupported
 			}
 			moved := *e
+			moved.Times.LocationChanged = nativeTimestamp()
 			removeNativeEntry(g, e)
 			bin.Entries = append(bin.Entries, moved)
 		} else {
+			recordNativeDeletion(s.db.Content.Root, e.UUID)
 			removeNativeEntry(g, e)
 		}
 	case CreateGroup:
@@ -1319,6 +1330,7 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 			return nil, ErrUnsupported
 		}
 		g.Name = change.NewName
+		g.Times.LastModificationTime = nativeTimestamp()
 	case RenameTag:
 		renameNativeTag(s.db, change.TagName, change.NewName)
 	case DeleteGroup:
@@ -1340,6 +1352,7 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 				return nil, ErrUnsupported
 			}
 			moved := *g
+			moved.Times.LocationChanged = nativeTimestamp()
 			if rootLevel {
 				removeNativeRootGroup(s.db, g)
 			} else {
@@ -1347,6 +1360,7 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 			}
 			bin.Groups = append(bin.Groups, moved)
 		} else {
+			recordDeletedGroup(s.db.Content.Root, g)
 			if rootLevel {
 				removeNativeRootGroup(s.db, g)
 			} else {
@@ -1358,6 +1372,7 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 		if e == nil {
 			return nil, ErrUnsupported
 		}
+		e.Times.LastModificationTime = nativeTimestamp()
 		if change.Kind == AddAttachment || change.Kind == ReplaceAttachment {
 			if change.Kind == ReplaceAttachment {
 				i, err := selectedAttachmentIndex(e, change)
@@ -1450,6 +1465,25 @@ func fillNativeValues(e *gok.Entry, values map[string]string) {
 		setNativeValue(e, key, val, protected)
 	}
 }
+func nativeTimestamp() *wrappers.TimeWrapper {
+	now := wrappers.Now()
+	return &now
+}
+
+func recordNativeDeletion(root *gok.RootData, id gok.UUID) {
+	root.DeletedObjects = append(root.DeletedObjects, gok.DeletedObjectData{UUID: id, DeletionTime: nativeTimestamp()})
+}
+
+func recordDeletedGroup(root *gok.RootData, group *gok.Group) {
+	recordNativeDeletion(root, group.UUID)
+	for i := range group.Entries {
+		recordNativeDeletion(root, group.Entries[i].UUID)
+	}
+	for i := range group.Groups {
+		recordDeletedGroup(root, &group.Groups[i])
+	}
+}
+
 func removeNativeEntry(g *gok.Group, e *gok.Entry) {
 	for i := range g.Entries {
 		if &g.Entries[i] == e {
