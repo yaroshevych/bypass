@@ -1420,7 +1420,7 @@ func (m *Model) onTick(now time.Time) tea.Cmd {
 			locked = true
 			continue
 		}
-		if !s.Database().Unlocked() && m.ticks%2 == 0 && !m.checking[id] && !m.writing {
+		if !s.Stale && m.ticks%2 == 0 && !m.checking[id] && !m.writing {
 			m.checking[id] = true
 			path := s.Path
 			expected := s.Database().Revision

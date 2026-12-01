@@ -194,3 +194,32 @@ func assertNativeEntry(t *testing.T, path, title, password string) {
 	}
 	t.Fatal("independent native reopen did not find expected title and password")
 }
+
+func TestNativeExternalChangeBeforeSaveTmux(t *testing.T) {
+	t.Parallel()
+	e := newEval(t)
+	defer e.close()
+	createRealVault(e)
+	e.startWith(e.realDB)
+	unlock := func() {
+		e.mustShow("UNLOCK VAULT")
+		e.typeText(fixturePassword)
+		e.key("Enter")
+		e.mustShow("Seed Entry")
+	}
+	unlock()
+	addExternalEntry(e)
+	external := vaultFileHash(t, e.realDB)
+	e.mustShowWithin(8*time.Second, "Another application changed this vault", "Keep Current View")
+	e.key("Enter")
+	e.key("L")
+	e.mustShow("Vault locked")
+	e.key("Enter")
+	unlock()
+	e.mustShow("External Entry")
+	if vaultFileHash(t, e.realDB) != external {
+		t.Fatal("reopening changed the external write")
+	}
+	e.key("q")
+	e.waitForCleanQuit()
+}
