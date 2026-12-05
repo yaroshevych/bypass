@@ -1,0 +1,35 @@
+  seed-vault.kdbx                                         1 entries · shift+l lock
+ 1 Seed Entry   + 
+ VIEWS ──────────── │ Seed Entry
+All Entries      1│ Passwords
+ Favorites        0 │ Modified YYYY-MM-DD
+ Recent           1 ├─────────────────────────────────────────────────────────────
+ Bin              0 │
+                    │ USERNAME
+ GROUPS ─────────── │ seed-user
+ Passwords        1 │
+                    │ PASSWORD
+                    │••••••••                                                   
+                    │
+                    │ URL
+                    │ https://seed.test
+                    │
+                    │ NOTES
+                    │ synthetic seed note
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+ bypass   / filter · ctrl+p commands                  c copy · v reveal · e edit

@@ -1,0 +1,35 @@
+  seed-vault.kdbx                                                                               1 entries · shift+l lock
+──────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────
+ 1 SEED ENTRY │ +
+──────────────┴────────────┬──────────────────────────────────────────────┬─────────────────────────────────────────────
+  VIEWS                    │ TITLE            USERNAME   WEBSITE          │ Seed Entry
+  All Entries              │ Seed Entry       seed-user  seed.test        │ Passwords
+  1 entries                │                                              │ Modified YYYY-MM-DD
+  Favorites                │                                              ├─────────────────────────────────────────────
+  0 entries                │                                              │
+  Recent                   │                                              │ TITLE
+  1 entries                │                                              │ Seed Entry
+  Bin                      │                                              │
+  0 entries                │                                              │ USERNAME
+                           │                                              │ seed-user
+  GROUPS ──────────────────┤                                              │
+  Passwords                │                                              │ PASSWORD
+  1 entries                │                                              │ •••••••••••••••••
+                           │                                              │
+                           │                                              │ URL
+                           │                                              │ https://seed.test
+                           │                                              │
+                           │                                              │ EMAIL
+                           │                                              │
+                           │                                              │
+                           │                                              │ NOTES
+                           │                                              │ synthetic seed note
+                           │                                              ├─────────────────────────────────────────────
+                           │                                              │ Custom Fields (0)…
+                           │                                              │ Attachments (0)…
+                           │                                              │ Generate Password…
+                           │                                              │ Tags…
+                           │                                              │ Add to Favorites
+                           │                                              │ Save                                 ctrl+s
+                           │                                              │ Cancel                                  esc
+ bypass  / filter · ctrl+p commands                                                                            tab focus

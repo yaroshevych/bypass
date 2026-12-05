@@ -68,3 +68,14 @@ checks require a passing baseline and test specific guards, not every branch.
 Desktop clipboard integration, physical hardware factors, OS-session locking,
 Linux desktop behavior, accessibility, and visual polish still need manual checks.
 Crash and power-loss behavior is not exhaustively fault-injected.
+
+## Terminal screen comparisons
+
+`TestTerminalScreens` compares the rendered text and spacing of unlock, details,
+edit, discard confirmation and locked screens in Classic and Compact at 120×35
+and 82×35. It normalizes the temporary vault path and modification date.
+Colors, font rendering and graphics are outside these text snapshots.
+
+After an intentional layout change, regenerate with
+`BYPASS_UPDATE_SCREENS=1 go test -tags=integration -run '^TestTerminalScreens$' -count=1 ./evals`.
+Inspect the diff under `evals/testdata/screens` before committing it.

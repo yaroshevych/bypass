@@ -653,6 +653,11 @@ func (e *evalSession) startApp(appArgs ...string) {
 
 func (e *evalSession) startAppWithBinary(binary string, appArgs ...string) {
 	e.t.Helper()
+	e.startSized(binary, 120, 35, appArgs...)
+}
+
+func (e *evalSession) startSized(binary string, width, height int, appArgs ...string) {
+	e.t.Helper()
 	launcher := filepath.Join(e.root, "launch.sh")
 	command := shellQuote(binary)
 	for _, arg := range appArgs {
@@ -680,7 +685,7 @@ func (e *evalSession) startAppWithBinary(binary string, appArgs ...string) {
 	if err := os.WriteFile(tmuxConfig, []byte("set-option -w -g remain-on-exit on\n"), 0600); err != nil {
 		e.t.Fatal("write private tmux config:", err)
 	}
-	e.tmux("-f", tmuxConfig, "new-session", "-d", "-x", "120", "-y", "35", "-s", "eval", "-c", e.pickerRoot, launcher)
+	e.tmux("-f", tmuxConfig, "new-session", "-d", "-x", fmt.Sprint(width), "-y", fmt.Sprint(height), "-s", "eval", "-c", e.pickerRoot, launcher)
 	e.tmux("set-option", "-w", "-t", "eval", "remain-on-exit", "on")
 }
 

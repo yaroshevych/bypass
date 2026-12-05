@@ -1,0 +1,35 @@
+  seed-vault.kdbx                                         1 entries · shift+l lock
+──────────────┬───────────────────────────────────────────────────────────────────
+ 1 SEED ENTRY │ +
+──────────────┴─────┬─────────────────────────────────────────────────────────────
+  VIEWS             │ Seed Entry
+  All Entries       │ Passwords
+  1 entries         │ Modified YYYY-MM-DD
+  Favorites         ├─────────────────────────────────────────────────────────────
+  0 entries         │
+  Recent            │ USERNAME
+  1 entries         │ seed-user
+  Bin               │
+  0 entries         │ PASSWORD
+                    │ ••••••••
+  GROUPS ───────────┤
+  Passwords         │ URL
+  1 entries         │ https://seed.test
+                    │
+                    │ NOTES
+                    │ synthetic seed note
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+ bypass  / filter · ctrl+p commands                     c copy · v reveal · e edit

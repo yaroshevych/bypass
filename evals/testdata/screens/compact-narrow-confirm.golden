@@ -1,0 +1,35 @@
+  seed-vault.kdbx                                         1 entries · shift+l lock
+ 1 Seed Entry   + 
+ VIEWS ──────────── │ Seed Entry *
+All Entries      1│ Passwords
+ Favorites        0 │ Modified YYYY-MM-DD
+ Recent           1 ├─────────────────────────────────────────────────────────────
+ Bin              0 │
+                    │ TITLE *
+ GROUPS ─────────── │Seed Entry draft                                          
+ Passwords        1 │
+                    │ USERNAME
+                    │ seed-user
+                    │
+                    │ PASSWORD
+                    ╭─UNSAVED ENTRY────────────────────────╮
+                    │                                        │
+                    ├────────────────────────────────────────┤
+                    │  Save                                  │
+                    │  Discard                               │
+                    │ Cancel                           esc │
+                    ╰────────────────────────────────────────╯
+                    │
+                    │ NOTES
+                    │ synthetic seed note
+                    ├─────────────────────────────────────────────────────────────
+                    │ Custom Fields (0)…
+                    │ Attachments (0)…
+                    │ Generate Password…
+                    │ Tags…
+                    │ Add to Favorites
+                    │ Save                                                 ctrl+s
+                    │ Cancel                                                  esc
+                    │
+                    │
+ bypass   / filter · ctrl+p commands                                   tab focus
