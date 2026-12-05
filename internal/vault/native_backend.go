@@ -995,11 +995,12 @@ func (b *NativeBackend) CreateWithOptions(ctx context.Context, path string, cred
 	return b.Open(ctx, abs, creds)
 }
 
-func writeNativeFile(path string, db *gok.Database, mode os.FileMode) error {
+func writeNativeFile(ctx context.Context, path string, db *gok.Database, mode os.FileMode, expected [32]byte) ([32]byte, error) {
+	var saved [32]byte
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".bypass-vault-*.kdbx")
 	if err != nil {
-		return ErrWrite
+		return saved, ErrWrite
 	}
 	name := tmp.Name()
 	ok := false
@@ -1010,24 +1011,42 @@ func writeNativeFile(path string, db *gok.Database, mode os.FileMode) error {
 		}
 	}()
 	if err := tmp.Chmod(mode.Perm()); err != nil {
-		return ErrWrite
+		return saved, ErrWrite
 	}
-	if err := gok.NewEncoder(tmp).Encode(db); err != nil {
-		return ErrWrite
+	digest := sha256.New()
+	if err := gok.NewEncoder(io.MultiWriter(tmp, digest)).Encode(db); err != nil {
+		return saved, ErrWrite
 	}
 	if err := tmp.Sync(); err != nil {
-		return ErrWrite
+		return saved, ErrWrite
 	}
 	if err := tmp.Close(); err != nil {
-		return ErrWrite
+		return saved, ErrWrite
 	}
-	if err := os.Rename(name, path); err != nil {
-		return ErrWrite
+	if err := publishNativeFile(ctx, name, path, expected); err != nil {
+		return saved, err
 	}
+	copy(saved[:], digest.Sum(nil))
 	ok = true
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
 		_ = d.Close()
+	}
+	return saved, nil
+}
+
+// Encoding and syncing can take long enough for a different writer to finish.
+// Check the original again immediately before replacing it.
+func publishNativeFile(ctx context.Context, staged, path string, expected [32]byte) error {
+	current, err := Revision(path)
+	if err != nil || current != expected {
+		return ErrExternalChanged
+	}
+	if err := contextError(ctx); err != nil {
+		return err
+	}
+	if err := os.Rename(staged, path); err != nil {
+		return ErrWrite
 	}
 	return nil
 }
@@ -1407,7 +1426,8 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, ErrInvalidPath
 	}
-	if err := writeNativeFile(s.path, s.db, info.Mode()); err != nil {
+	saved, err := writeNativeFile(ctx, s.path, s.db, info.Mode(), db.Revision)
+	if err != nil {
 		return nil, err
 	}
 	committed = true
@@ -1418,10 +1438,7 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 	if err != nil {
 		return nil, err
 	}
-	fresh.Revision, err = Revision(s.path)
-	if err != nil {
-		return nil, ErrWrite
-	}
+	fresh.Revision = saved
 	fresh.Path = s.path
 	// The returned model inherits ownership from its input. Session snapshots
 	// borrow native state, so a result built from one must also remain borrowed
@@ -1753,9 +1770,10 @@ func (b *NativeBackend) ChangeCredentialsAllowingMetadataLoss(ctx context.Contex
 		scrubNativeDatabase(candidate)
 		return nil, ErrInvalidPath
 	}
-	if err := writeNativeFile(s.path, candidate, info.Mode()); err != nil {
+	saved, err := writeNativeFile(ctx, s.path, candidate, info.Mode(), db.Revision)
+	if err != nil {
 		scrubNativeDatabase(candidate)
-		return nil, ErrWrite
+		return nil, err
 	}
 	s.db = candidate
 	s.writeBlocked = false
@@ -1767,10 +1785,7 @@ func (b *NativeBackend) ChangeCredentialsAllowingMetadataLoss(ctx context.Contex
 		return nil, err
 	}
 	fresh.Path = s.path
-	fresh.Revision, err = Revision(s.path)
-	if err != nil {
-		return nil, ErrWrite
-	}
+	fresh.Revision = saved
 	fresh.nativeOwner = db.nativeOwner
 	db.nativeOwner = false
 	return fresh, nil
