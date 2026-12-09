@@ -77,8 +77,9 @@ External changes require a reload before writing, even if you choose to keep
 the current view. The external-change dialog requires a decision; Esc cannot
 close it.
 
-Each edit requires an encrypted backup. Bypass keeps the five newest across all
-vaults. If saving would discard unsupported vault information, Bypass lists what
+Each edit requires an encrypted backup. Bypass keeps the five newest
+`bypass-backup-*.kdbx` copies across all vaults. Older versions used unmarked
+filenames. Review those copies manually because they can look like personal vaults. If saving would discard unsupported vault information, Bypass lists what
 will be lost and asks you to confirm that save. The backup must succeed first. Read-only
 mode, external changes, or an unusable backup location can prevent writes.
 

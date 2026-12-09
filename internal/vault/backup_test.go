@@ -107,3 +107,32 @@ func TestConcurrentBackupsRespectTotalLimit(t *testing.T) {
 		t.Fatalf("concurrent backup count = %d, err %v", len(entries), err)
 	}
 }
+
+func TestBackupRetentionPreservesDatedVaultsAndManualCopies(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"family-2026.kdbx", "work.kdbx-20261225.kdbx"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("manual copy"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Unix(1, 0)
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := filepath.Join(dir, "current.kdbx")
+	if err := os.WriteFile(source, []byte("current"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for range 6 {
+		if err := backupVault(source, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"family-2026.kdbx", "work.kdbx-20261225.kdbx"} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(data) != "manual copy" {
+			t.Errorf("retention removed unrelated file %s", name)
+		}
+	}
+}

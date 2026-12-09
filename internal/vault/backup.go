@@ -10,7 +10,11 @@ import (
 )
 
 var backupMu sync.Mutex
-var backupName = regexp.MustCompile(`^.+-[0-9]+\.kdbx$`)
+
+// Old unmarked names cannot be distinguished from user-created copies.
+const backupPrefix = "bypass-backup-"
+
+var backupName = regexp.MustCompile(`^` + regexp.QuoteMeta(backupPrefix) + `.+-[0-9]+\.kdbx$`)
 
 // backupVault copies the encrypted vault before a mutation and keeps the five
 // newest completed backups across all vaults in the backup directory.
@@ -28,7 +32,7 @@ func backupVault(path, directory string) error {
 		return err
 	}
 	defer source.Close()
-	backup, err := os.CreateTemp(directory, filepath.Base(path)+"-*.kdbx")
+	backup, err := os.CreateTemp(directory, backupPrefix+filepath.Base(path)+"-*.kdbx")
 	if err != nil {
 		return err
 	}
@@ -46,11 +50,15 @@ func backupVault(path, directory string) error {
 		return err
 	}
 	complete = true
-	return pruneBackups(directory, backup.Name())
+	original, err := source.Stat()
+	if err != nil {
+		return err
+	}
+	return pruneBackups(directory, backup.Name(), original)
 }
 
 // Unrelated files, symlinks, and directories in the backup directory are left alone.
-func pruneBackups(directory, newest string) error {
+func pruneBackups(directory, newest string, original os.FileInfo) error {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
 		return err
@@ -63,6 +71,9 @@ func pruneBackups(directory, newest string) error {
 		info, err := entry.Info()
 		if err != nil {
 			return err
+		}
+		if os.SameFile(original, info) {
+			continue
 		}
 		backups = append(backups, info)
 	}
