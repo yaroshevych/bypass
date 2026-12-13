@@ -146,3 +146,37 @@ func TestNativeGroupDeleteHandlesXMLRootSiblingsAndProtectsModelRoot(t *testing.
 		t.Fatal("deleting a top-level sibling moved the wrong group")
 	}
 }
+
+func TestNativeGroupDeletePreservesContentsAcrossSiblingOrders(t *testing.T) {
+	for pos, order := range []string{"bin first", "bin middle", "bin last"} {
+		t.Run(order, func(t *testing.T) {
+			path, creds, db, backend := nativeFixture(t)
+			defer func() { db.Clear() }()
+			dir := t.TempDir()
+			apply := func(change Change) { applyFixtureChange(t, backend, &db, creds, change, dir) }
+			for _, name := range []string{"Work", "Other"} {
+				apply(Change{Kind: CreateGroup, GroupUUID: db.RootUUID, NewName: name})
+			}
+			groups := db.native.db.Content.Root.Groups[0].Groups
+			workID := uuidString(groups[1].UUID)
+			bin := groups[0]
+			copy(groups[:pos], groups[1:pos+1])
+			groups[pos] = bin
+			apply(Change{Kind: AddEntry, GroupUUID: workID, Values: map[string]string{"Title": "Keep"}})
+			apply(Change{Kind: PrepareDeleteGroup, GroupUUID: workID})
+			apply(Change{Kind: DeleteGroup, GroupUUID: workID})
+			reopened, err := backend.Open(context.Background(), path, creds)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.Clear()
+			work := modelGroup(reopened, workID)
+			if work == nil || work.ParentUUID != reopened.RecycleBinUUID {
+				t.Fatal("saved group missing from recycle bin")
+			}
+			if len(reopened.Entries) != 1 || reopened.Entries[0].GroupUUID != workID || !reopened.Entries[0].Recycled {
+				t.Fatal("saved entry missing from recycled group")
+			}
+		})
+	}
+}

@@ -1366,16 +1366,17 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 			if db.GroupDeletePlan == nil || db.GroupDeletePlan.GroupUUID != change.GroupUUID || db.GroupDeletePlan.Revision != db.Revision {
 				return nil, ErrUnsupported
 			}
-			bin := findNativeGroup(s.db, db.RecycleBinUUID)
-			if bin == nil {
-				return nil, ErrUnsupported
-			}
 			moved := *g
 			moved.Times.LocationChanged = nativeTimestamp()
 			if rootLevel {
 				removeNativeRootGroup(s.db, g)
 			} else {
 				removeNativeGroup(parent, g)
+			}
+			// Removing a sibling can shift the recycle bin in its parent slice.
+			bin := findNativeGroup(s.db, db.RecycleBinUUID)
+			if bin == nil {
+				return nil, ErrUnsupported
 			}
 			bin.Groups = append(bin.Groups, moved)
 		} else {
