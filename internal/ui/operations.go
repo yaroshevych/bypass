@@ -878,21 +878,36 @@ func (m *Model) updateOperation(msg tea.Msg) (tea.Cmd, bool) {
 		return nil, true
 	case copiedMsg:
 		if msg.err != nil {
-			if msg.id != m.clipGeneration {
+			if msg.id == m.clipGeneration {
+				if errors.Is(msg.err, session.ErrChanged) {
+					m.setNotice("vault changed · try copy again", true)
+				} else if errors.Is(msg.err, session.ErrLocked) {
+					m.setNotice("vault locked · unlock to copy", true)
+				} else if errors.Is(msg.err, session.ErrFieldUnavailable) {
+					m.setNotice("field unavailable · reload if vault changed", true)
+				} else if errors.Is(msg.err, clipboard.ErrSensitiveUnavailable) {
+					m.setNotice(clipboard.ErrSensitiveUnavailable.Error(), true)
+				} else if errors.Is(msg.err, clipboard.ErrUnverifiedCopy) {
+					m.setNotice("copy may have succeeded · clear clipboard manually if needed", true)
+				} else {
+					m.setNotice("copy failed · clipboard unavailable", true)
+				}
+			}
+			// A driver can report an error after accepting the write. Keep a
+			// bounded cleanup attempt scheduled even when verification failed.
+			if !errors.Is(msg.err, clipboard.ErrUnverifiedCopy) || msg.expires.IsZero() {
 				return nil, true
 			}
-			if errors.Is(msg.err, session.ErrChanged) {
-				m.setNotice("vault changed · try copy again", true)
-			} else if errors.Is(msg.err, session.ErrLocked) {
-				m.setNotice("vault locked · unlock to copy", true)
-			} else if errors.Is(msg.err, session.ErrFieldUnavailable) {
-				m.setNotice("field unavailable · reload if vault changed", true)
-			} else if errors.Is(msg.err, clipboard.ErrSensitiveUnavailable) {
-				m.setNotice(clipboard.ErrSensitiveUnavailable.Error(), true)
-			} else {
-				m.setNotice("copy failed · clipboard unavailable", true)
+			expires := msg.expires
+			if !m.clipboardExpires.IsZero() && m.clipboardExpires.Before(expires) {
+				expires = m.clipboardExpires
 			}
-			return nil, true
+			if msg.id == m.clipGeneration {
+				m.clipboardExpires = expires
+			}
+			id := msg.id
+			delay := max(time.Duration(0), expires.Sub(m.now()))
+			return tea.Tick(delay, func(now time.Time) tea.Msg { return clipboardExpiryMsg{id, now} }), true
 		}
 		// Every successful write needs a timer, even when a newer request
 		// superseded its feedback but failed before replacing the clipboard.

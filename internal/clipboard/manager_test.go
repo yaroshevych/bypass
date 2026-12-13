@@ -263,3 +263,49 @@ func TestFailedCopyConditionallyCleansAttemptedValueWithoutClearingExternalValue
 		t.Fatalf("failed Copy wrote to clipboard %d times; cleanup should not write after mismatch", driver.writes)
 	}
 }
+
+func TestAmbiguousFailedCopyExpiresAfterVerificationReadRecovers(t *testing.T) {
+	driver := &memoryDriver{writeErr: errors.New("write timed out"), writeThenError: true, readErr: errors.New("read timed out")}
+	manager := New(driver)
+	now := time.Now()
+	if err := manager.CopySensitive(context.Background(), []byte("attempted secret"), now, time.Second); err == nil {
+		t.Fatal("CopySensitive hid the write failure")
+	}
+	if len(manager.uncertain) == 0 {
+		t.Fatal("ambiguous write was not retained for cleanup")
+	}
+	driver.readErr = nil
+	driver.writeErr = nil
+	if expired, err := manager.Expire(context.Background(), now.Add(time.Second)); err != nil || !expired {
+		t.Fatalf("Expire after verification recovered = %v, %v", expired, err)
+	}
+	if got := driver.snapshot(); len(got) != 0 {
+		t.Fatalf("timeout cleanup left attempted value behind: %q", got)
+	}
+}
+
+func TestAmbiguousFailedCopyPreservesPriorOwnershipAndExternalClipboard(t *testing.T) {
+	driver := &memoryDriver{}
+	manager := New(driver)
+	now := time.Now()
+	if err := manager.Copy(context.Background(), []byte("prior owned"), now, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	driver.writeErr = errors.New("write timed out")
+	driver.writeThenError = true
+	driver.readErr = errors.New("read timed out")
+	if err := manager.Copy(context.Background(), []byte("attempted secret"), now.Add(time.Second), time.Minute); err == nil {
+		t.Fatal("ambiguous write failure was hidden")
+	}
+	if string(manager.owned) != "prior owned" || len(manager.uncertain) == 0 {
+		t.Fatal("ambiguous write replaced prior ownership state")
+	}
+	driver.readErr = nil
+	driver.external([]byte("unrelated user copy"))
+	if err := manager.Clear(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(driver.snapshot()); got != "unrelated user copy" {
+		t.Fatalf("cleanup replaced unrelated clipboard value: %q", got)
+	}
+}

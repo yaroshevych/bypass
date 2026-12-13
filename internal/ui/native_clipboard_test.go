@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 
 	"bypass/internal/clipboard"
@@ -10,19 +11,28 @@ import (
 )
 
 type observedClipboard struct {
-	value  []byte
-	writes int
-	reads  int
+	value          []byte
+	writes         int
+	reads          int
+	readErr        error
+	writeErr       error
+	writeThenError bool
 }
 
 func (c *observedClipboard) Read(context.Context) ([]byte, error) {
 	c.reads++
+	if c.readErr != nil {
+		return nil, c.readErr
+	}
 	return bytes.Clone(c.value), nil
 }
 func (c *observedClipboard) Write(_ context.Context, value []byte) error {
 	c.writes++
+	if c.writeErr != nil && !c.writeThenError {
+		return c.writeErr
+	}
 	c.value = bytes.Clone(value)
-	return nil
+	return c.writeErr
 }
 
 func TestPasswordCopyResolvesThroughManagedClipboard(t *testing.T) {
@@ -91,5 +101,50 @@ func TestSupersededPasswordCopyStillExpiresAfterNextCopyFails(t *testing.T) {
 	m.Update(clearCmd())
 	if len(driver.value) != 0 {
 		t.Fatal("owned clipboard survived expiry")
+	}
+}
+
+func TestAmbiguousCopyErrorSchedulesClipboardCleanup(t *testing.T) {
+	m, _ := operationModel(t)
+	driver := &observedClipboard{writeErr: errors.New("write timed out"), writeThenError: true, readErr: errors.New("read timed out")}
+	m.clipboard = clipboard.New(driver)
+	cmd := m.copyValue([]byte("attempted secret"), "Password")
+	msg := cmd().(copiedMsg)
+	_, timer := m.Update(msg)
+	if timer == nil || m.clipboardExpires.IsZero() {
+		t.Fatal("ambiguous failed write did not schedule cleanup")
+	}
+	if m.notice != "copy may have succeeded · clear clipboard manually if needed" {
+		t.Fatalf("ambiguous copy notice = %q", m.notice)
+	}
+	driver.readErr = nil
+	_, clearCmd := m.Update(clipboardExpiryMsg{id: m.clipGeneration, now: m.clipboardExpires})
+	if clearCmd == nil {
+		t.Fatal("ambiguous copy expiry did not check clipboard ownership")
+	}
+	m.Update(clearCmd())
+	if len(driver.value) != 0 {
+		t.Fatal("ambiguous attempted copy survived scheduled cleanup")
+	}
+}
+
+func TestStaleAmbiguousCopyStillSchedulesClipboardCleanup(t *testing.T) {
+	m, _ := operationModel(t)
+	driver := &observedClipboard{writeErr: errors.New("write timed out"), writeThenError: true, readErr: errors.New("read timed out")}
+	m.clipboard = clipboard.New(driver)
+	msg := m.copyValue([]byte("attempted secret"), "Password")().(copiedMsg)
+	m.clipGeneration++
+	_, timer := m.Update(msg)
+	if timer == nil {
+		t.Fatal("stale ambiguous write did not schedule cleanup")
+	}
+	driver.readErr = nil
+	_, clearCmd := m.Update(clipboardExpiryMsg{id: msg.id, now: msg.expires})
+	if clearCmd == nil {
+		t.Fatal("stale ambiguous expiry did not check clipboard ownership")
+	}
+	m.Update(clearCmd())
+	if len(driver.value) != 0 {
+		t.Fatal("stale ambiguous attempted copy survived cleanup")
 	}
 }

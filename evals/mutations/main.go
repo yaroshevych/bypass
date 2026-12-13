@@ -33,7 +33,7 @@ func run() error {
 		return fmt.Errorf("run from the Bypass Go module root")
 	}
 	checks := []mutation{
-		{name: "clipboard ownership", file: "internal/clipboard/manager.go", before: "if !bytes.Equal(current, m.owned) {", after: "if false && !bytes.Equal(current, m.owned) {", pkg: "./internal/clipboard", test: "^TestClearPreservesClipboardWhenAnotherAppReplacesValue$", failure: "TestClearPreservesClipboardWhenAnotherAppReplacesValue"},
+		{name: "clipboard ownership", file: "internal/clipboard/manager.go", before: "if !m.matchesOwned(current) {", after: "if false && !m.matchesOwned(current) {", pkg: "./internal/clipboard", test: "^TestClearPreservesClipboardWhenAnotherAppReplacesValue$", failure: "TestClearPreservesClipboardWhenAnotherAppReplacesValue"},
 		{name: "read-only writes", file: "internal/ui/operations.go", before: "if s.ReadOnly {", after: "if false && s.ReadOnly {", pkg: "./internal/ui", test: "^TestReadOnlyAndStaleWritesBlocked$", failure: "TestReadOnlyAndStaleWritesBlocked"},
 		{name: "PIN during pending work", file: "internal/ui/model.go", before: "if key == keyProtect && shortcutContext {", after: "if key == keyProtect && shortcutContext && !m.writing {", pkg: "./internal/ui", test: "^TestPINProtectsPendingSaveWithoutCancelingIt$", failure: "TestPINProtectsPendingSaveWithoutCancelingIt"},
 		{name: "late authentication after lock", file: "internal/ui/operations.go", before: "func (m *Model) cancelPendingOpen() {\n\tm.request++", after: "func (m *Model) cancelPendingOpen() {\n\t// intentionally omit request invalidation", pkg: "./internal/ui", test: "^TestPublicFullLockDropsPendingSecondaryOpen$", failure: "TestPublicFullLockDropsPendingSecondaryOpen"},

@@ -4,19 +4,25 @@ import (
 	wipebuf "bypass/internal/secret"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"sync"
 	"time"
 )
 
+// ErrUnverifiedCopy marks a failed write whose immediate read also failed.
+// The clipboard may contain the attempted value despite the write error.
+var ErrUnverifiedCopy = errors.New("clipboard write may have succeeded")
+
 // Manager tracks only clipboard contents written by this application. It never
 // clears a value that differs from its last successful copy.
 type Manager struct {
-	mu       sync.Mutex
-	driver   Driver
-	owned    []byte
-	hasOwned bool
-	expires  time.Time
+	mu        sync.Mutex
+	driver    Driver
+	owned     []byte
+	uncertain [][32]byte
+	hasOwned  bool
+	expires   time.Time
 }
 
 func New(driver Driver) *Manager { return &Manager{driver: driver} }
@@ -101,10 +107,28 @@ func (m *Manager) copy(ctx context.Context, value []byte, now time.Time, timeout
 				m.dropOwned()
 				m.owned = bytes.Clone(owned)
 				m.hasOwned = true
-				m.expires = now.Add(timeout)
+				if m.expires.IsZero() || now.Add(timeout).Before(m.expires) {
+					m.expires = now.Add(timeout)
+				}
 			}
+		} else if cleanupErr != nil {
+			// The write may have succeeded, but verification was unavailable.
+			// Keep both this candidate and any earlier owned value so lock or
+			// expiry can clear whichever value is still present.
+			if m.HasCleanup() {
+				m.rememberUncertain(owned)
+				m.hasOwned = true
+				if m.expires.IsZero() || now.Add(timeout).Before(m.expires) {
+					m.expires = now.Add(timeout)
+				}
+			}
+			wipebuf.Wipe(owned)
+			return errors.Join(err, ErrUnverifiedCopy)
 		}
 		wipebuf.Wipe(owned)
+		if matched && cleanupErr != nil {
+			return errors.Join(err, ErrUnverifiedCopy)
+		}
 		return err
 	}
 	wipebuf.Wipe(toWrite)
@@ -160,7 +184,7 @@ func (m *Manager) clearLocked(ctx context.Context) error {
 		return err
 	}
 	defer wipebuf.Wipe(current)
-	if !bytes.Equal(current, m.owned) {
+	if !m.matchesOwned(current) {
 		return nil
 	}
 	return m.driver.Write(ctx, nil)
@@ -189,7 +213,37 @@ func contextError(ctx context.Context) error {
 
 func (m *Manager) dropOwned() {
 	wipebuf.Wipe(m.owned)
+	clear(m.uncertain)
+	m.uncertain = nil
 	m.owned = nil
 	m.hasOwned = false
 	m.expires = time.Time{}
+}
+
+func (m *Manager) matchesOwned(current []byte) bool {
+	if m.owned != nil && bytes.Equal(current, m.owned) {
+		return true
+	}
+	digest := sha256.Sum256(current)
+	for _, value := range m.uncertain {
+		if digest == value {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) rememberUncertain(value []byte) {
+	digest := sha256.Sum256(value)
+	for _, prior := range m.uncertain {
+		if prior == digest {
+			return
+		}
+	}
+	const maxUncertainCopies = 16
+	if len(m.uncertain) == maxUncertainCopies {
+		copy(m.uncertain, m.uncertain[1:])
+		m.uncertain = m.uncertain[:maxUncertainCopies-1]
+	}
+	m.uncertain = append(m.uncertain, digest)
 }
