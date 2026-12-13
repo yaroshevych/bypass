@@ -309,3 +309,20 @@ func TestAmbiguousFailedCopyPreservesPriorOwnershipAndExternalClipboard(t *testi
 		t.Fatalf("cleanup replaced unrelated clipboard value: %q", got)
 	}
 }
+
+func TestAmbiguousFailureDoesNotExtendPreviousDeadline(t *testing.T) {
+	driver := &memoryDriver{}
+	manager := New(driver)
+	now := time.Now()
+	if err := manager.Copy(context.Background(), []byte("first"), now, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	driver.writeErr, driver.readErr = context.DeadlineExceeded, context.DeadlineExceeded
+	if err := manager.Copy(context.Background(), []byte("second"), now.Add(time.Second), time.Minute); !errors.Is(err, ErrUnverifiedCopy) {
+		t.Fatal("missing ambiguous copy warning")
+	}
+	driver.writeErr, driver.readErr = nil, nil
+	if expired, err := manager.Expire(context.Background(), now.Add(time.Minute)); err != nil || !expired || len(driver.snapshot()) != 0 {
+		t.Fatal("the first copy survived its original deadline")
+	}
+}

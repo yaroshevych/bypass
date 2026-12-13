@@ -10,12 +10,11 @@ import (
 	"time"
 )
 
-// ErrUnverifiedCopy marks a failed write whose immediate read also failed.
+// ErrUnverifiedCopy marks a failed write whose cleanup could not be confirmed.
 // The clipboard may contain the attempted value despite the write error.
 var ErrUnverifiedCopy = errors.New("clipboard write may have succeeded")
 
-// Manager tracks only clipboard contents written by this application. It never
-// clears a value that differs from its last successful copy.
+// Manager clears only values matching a successful or unverified write.
 type Manager struct {
 	mu        sync.Mutex
 	driver    Driver
@@ -98,35 +97,21 @@ func (m *Manager) copy(ctx context.Context, value []byte, now time.Time, timeout
 	if err != nil {
 		matched, cleanupErr := m.clearIfMatchesAfterWriteError(owned)
 		wipebuf.Wipe(toWrite)
+		defer wipebuf.Wipe(owned)
 		if matched {
-			if cleanupErr == nil {
-				m.dropOwned()
-			} else {
-				// The failed write left our attempted value on the clipboard and
-				// the conditional clear also failed. Retain it for cleanup.
-				m.dropOwned()
-				m.owned = bytes.Clone(owned)
-				m.hasOwned = true
-				if m.expires.IsZero() || now.Add(timeout).Before(m.expires) {
-					m.expires = now.Add(timeout)
-				}
-			}
-		} else if cleanupErr != nil {
-			// The write may have succeeded, but verification was unavailable.
-			// Keep both this candidate and any earlier owned value so lock or
-			// expiry can clear whichever value is still present.
+			// The previous clipboard value has definitely been replaced.
+			m.dropOwned()
+		}
+		if cleanupErr != nil {
 			if m.HasCleanup() {
+				// If verification failed, either the previous value or the
+				// attempted write may still be present. Keep the earlier deadline.
 				m.rememberUncertain(owned)
 				m.hasOwned = true
-				if m.expires.IsZero() || now.Add(timeout).Before(m.expires) {
-					m.expires = now.Add(timeout)
+				if expires := now.Add(timeout); m.expires.IsZero() || expires.Before(m.expires) {
+					m.expires = expires
 				}
 			}
-			wipebuf.Wipe(owned)
-			return errors.Join(err, ErrUnverifiedCopy)
-		}
-		wipebuf.Wipe(owned)
-		if matched && cleanupErr != nil {
 			return errors.Join(err, ErrUnverifiedCopy)
 		}
 		return err
