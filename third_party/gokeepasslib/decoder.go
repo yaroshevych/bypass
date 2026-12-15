@@ -82,6 +82,7 @@ func (d *Decoder) Decode(db *Database) error {
 	}
 
 	// Decode xml
+	initializeHistoryLimits(db.Content)
 	xmlDecoder := xml.NewDecoder(contentReader)
 	return xmlDecoder.Decode(db.Content)
 }

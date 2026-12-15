@@ -1254,6 +1254,9 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 		}
 		h := &e.Histories[len(e.Histories)-1]
 		h.Entries = append(h.Entries, snapshot)
+		if err := trimNativeHistory(s.db, e); err != nil {
+			return nil, err
+		}
 		e.Times.LastModificationTime = nativeTimestamp()
 		fillNativeValues(e, change.Values)
 		if change.CustomFields != nil {
@@ -1625,19 +1628,9 @@ func (b *NativeBackend) AttachmentSizes(ctx context.Context, db *Database, _ Cre
 		if bin == nil {
 			continue
 		}
-		if s.db.Header != nil && s.db.Header.IsKdbx4() {
-			sizes[i] = int64(len(bin.Content))
-			continue
+		if size, valid := nativeBinarySize(s.db, bin); valid {
+			sizes[i] = size
 		}
-		// GetContentBytes may return its input buffer; work on a private copy.
-		cloned := *bin
-		cloned.Content = append([]byte(nil), bin.Content...)
-		decoded, err := cloned.GetContentBytes()
-		if err == nil {
-			sizes[i] = int64(len(decoded))
-		}
-		clear(decoded)
-		clear(cloned.Content)
 	}
 	return sizes, nil
 }
