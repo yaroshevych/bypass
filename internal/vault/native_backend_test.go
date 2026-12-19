@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	gok "github.com/tobischo/gokeepasslib/v3"
 	"github.com/tobischo/gokeepasslib/v3/wrappers"
@@ -676,5 +677,52 @@ func TestNewEntryAttachmentsAndCancellation(t *testing.T) {
 			t.Fatalf("attachment %s did not round trip: %v", tc.name, err)
 		}
 		clear(data)
+	}
+}
+
+func TestNativeRenameTagUpdatesLiveEntryAndPreservesHistory(t *testing.T) {
+	path, creds, db, backend := nativeFixture(t)
+	defer db.Clear()
+	backup := t.TempDir()
+	apply := func(change Change) { applyFixtureChange(t, backend, &db, creds, change, backup) }
+	apply(Change{Kind: AddEntry, GroupUUID: db.RootUUID, Values: map[string]string{"Title": "Before", "Tags": "old, keep"}})
+	entryID := db.Entries[0].UUID
+	apply(Change{Kind: EditEntry, EntryUUID: entryID, Values: map[string]string{"Title": "After"}})
+	_, live := findNativeEntry(db.native.db, entryID)
+	old := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	live.Times.LastModificationTime.Time = old
+	apply(Change{Kind: RenameTag, TagName: "old", NewName: "new"})
+
+	reopened, err := backend.Open(context.Background(), path, creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Clear()
+	_, live = findNativeEntry(reopened.native.db, entryID)
+	if live.Tags != "keep, new" {
+		t.Fatal("live tag was not renamed")
+	}
+	if !reopened.Entries[0].Modified.After(old) {
+		t.Fatal("tag rename did not update modification time")
+	}
+	if len(live.Histories) != 1 || len(live.Histories[0].Entries) != 1 {
+		t.Fatal("entry history changed during tag rename")
+	}
+	if live.Histories[0].Entries[0].Tags != "old, keep" {
+		t.Fatal("tag rename changed historical tags")
+	}
+}
+
+func TestNativeRenameTagRejectsHistoryOnlyTag(t *testing.T) {
+	_, creds, db, backend := nativeFixture(t)
+	defer db.Clear()
+	backup := t.TempDir()
+	apply := func(change Change) { applyFixtureChange(t, backend, &db, creds, change, backup) }
+	apply(Change{Kind: AddEntry, GroupUUID: db.RootUUID, Values: map[string]string{"Title": "Before", "Tags": "old"}})
+	entryID := db.Entries[0].UUID
+	apply(Change{Kind: EditEntry, EntryUUID: entryID, Values: map[string]string{"Title": "After", "Tags": "new"}})
+	_, err := backend.Apply(context.Background(), db, creds, Change{Kind: RenameTag, TagName: "old", NewName: "renamed"}, t.TempDir())
+	if err != ErrUnsupported {
+		t.Fatal("rename accepted a tag that exists only in entry history")
 	}
 }

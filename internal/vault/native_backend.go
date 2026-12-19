@@ -679,23 +679,11 @@ func nativeModel(state *nativeState) (*Database, error) {
 }
 
 func databaseHasTag(db *Database, name string) bool {
-	var hasTag func(Entry) bool
-	hasTag = func(entry Entry) bool {
+	for _, entry := range db.Entries {
 		for _, tag := range entry.Tags {
 			if tag == name {
 				return true
 			}
-		}
-		for _, history := range entry.History {
-			if hasTag(history) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, entry := range db.Entries {
-		if hasTag(entry) {
-			return true
 		}
 	}
 	return false
@@ -720,11 +708,7 @@ func renameNativeTag(db *gok.Database, oldName, newName string) {
 		}
 		if changed {
 			entry.Tags = strings.Join(updated, ", ")
-		}
-		for i := range entry.Histories {
-			for j := range entry.Histories[i].Entries {
-				renameEntry(&entry.Histories[i].Entries[j])
-			}
+			entry.Times.LastModificationTime = nativeTimestamp()
 		}
 	}
 	var renameGroup func(*gok.Group)
