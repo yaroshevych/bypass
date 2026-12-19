@@ -27,22 +27,15 @@ func nativeBinarySize(db *gok.Database, binary *gok.Binary) (int64, bool) {
 }
 
 func nativeHistorySnapshotSize(db *gok.Database, entry *gok.Entry, binarySizes map[int]int64) (int64, error) {
-	var size int64
+	size := int64(len(entry.Tags))
 	for _, value := range entry.Values {
 		size += int64(len(value.Key) + len(value.Value.Content))
 	}
-	for _, tag := range splitTags(entry.Tags) {
-		size += int64(len(tag))
-	}
 	for _, ref := range entry.Binaries {
-		binary := ref.Find(db)
-		if binary == nil {
-			return 0, ErrWrite
-		}
 		binarySize, ok := binarySizes[ref.Value.ID]
 		if !ok {
 			var valid bool
-			binarySize, valid = nativeBinarySize(db, binary)
+			binarySize, valid = nativeBinarySize(db, ref.Find(db))
 			if !valid {
 				return 0, ErrWrite
 			}
@@ -54,8 +47,8 @@ func nativeHistorySnapshotSize(db *gok.Database, entry *gok.Entry, binarySizes m
 }
 
 // trimNativeHistory scans newest-to-oldest and drops the first snapshot that
-// fails either positive limit and every older snapshot. A negative limit means
-// the source XML omitted the setting; an explicit zero disables history.
+// fails either positive limit and every older snapshot. Negative limits are
+// unlimited (also the default for omitted settings); an explicit zero disables history.
 func trimNativeHistory(db *gok.Database, entry *gok.Entry) error {
 	maxItems := db.Content.Meta.HistoryMaxItems
 	maxSize := db.Content.Meta.HistoryMaxSize
@@ -107,12 +100,4 @@ func trimNativeHistoryPrefix(entry *gok.Entry, historyIndex, entryIndex int) {
 	clear(current.Entries[:entryIndex+1])
 	current.Entries = current.Entries[entryIndex+1:]
 	entry.Histories = entry.Histories[historyIndex:]
-}
-
-func nativeHistoryCount(entry *gok.Entry) int64 {
-	var count int64
-	for i := range entry.Histories {
-		count += int64(len(entry.Histories[i].Entries))
-	}
-	return count
 }

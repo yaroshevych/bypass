@@ -33,7 +33,7 @@ func TestNativeHistoryRetentionItemLimit(t *testing.T) {
 
 func TestNativeHistoryRetentionPersistsItemLimit(t *testing.T) {
 	path, creds, db, backend := nativeFixture(t)
-	defer db.Clear()
+	defer func() { db.Clear() }()
 	db.native.db.Content.Meta.HistoryMaxItems = 1
 	backup := t.TempDir()
 	apply := func(change Change) {
@@ -49,7 +49,10 @@ func TestNativeHistoryRetentionPersistsItemLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Clear()
-	if len(reopened.Entries) != 1 || reopened.Entries[0].HistoryCount != 1 {
+	if len(reopened.Entries) != 1 {
+		t.Fatal("edit lost the current entry")
+	}
+	if reopened.Entries[0].HistoryCount != 1 {
 		t.Fatalf("persisted history count = %d, want 1", reopened.Entries[0].HistoryCount)
 	}
 }
@@ -86,4 +89,12 @@ func TestNativeHistoryRetentionNegativeLimitsAreUnspecified(t *testing.T) {
 	if got := nativeHistoryCount(entry); got != 2 {
 		t.Fatalf("history count = %d, want 2", got)
 	}
+}
+
+func nativeHistoryCount(entry *gok.Entry) int64 {
+	var count int64
+	for i := range entry.Histories {
+		count += int64(len(entry.Histories[i].Entries))
+	}
+	return count
 }
