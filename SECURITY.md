@@ -5,7 +5,8 @@ Bypass is a local secrets manager for KeePass vaults. The terminal and web inter
 ## Terminal and CLI
 
 - Bypass uses [gokeepasslib](https://github.com/tobischo/gokeepasslib) to encrypt and save vaults. See the [CLI reference](CLI.md) for vault compatibility and write behavior.
-- Vault writes require an encrypted backup. Bypass keeps the five newest backups across all vaults.
+- Vault writes require an encrypted backup. Bypass keeps the five newest marked backups across all vaults. Older unmarked backups remain on disk until you remove them.
+- Clipboard cleanup depends on access to the local clipboard. Over SSH, Bypass uses write-only OSC 52 requests. Clear the clipboard manually after pasting. See [the TUI guide](TUI.md).
 - The optional PIN protects the screen; it does not encrypt or lock the vault. Idle timeouts can protect the screen or lock the vault, depending on the settings.
 - Agent requests require approval. Agent identities are self-claimed, and session grants end when the vault locks or Bypass exits.
 

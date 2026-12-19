@@ -123,7 +123,7 @@ Open or share `dist/index.html`. The [web guide](web/README.md) covers its keybo
 **Bypass relies on open-source libraries gokeepasslib, kdbxweb, hash-wasm for vault encryption and saving rather than
 reimplementing them.**
 
-Bypass TUI: each vault write produces a backup; Bypass keeps the five newest across all vaults.
+Before each vault write, the TUI creates an encrypted backup. It keeps the five newest marked backups across all vaults. Review older unmarked copies manually.
 
 If saving would discard unsupported vault information, Bypass explains what will
 be lost and asks for confirmation. Approval applies only to that save, and the

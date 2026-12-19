@@ -152,9 +152,14 @@ inside tmux. PDF previews also require Poppler (`pdfinfo` and `pdftoppm`).
 | Password Generator… | None | Open the password generator from the editor or command palette. |
 | Large View… | `shift+g` | Display the selected field in large, individually readable characters. Requires a selected entry and no active entry editor. |
 
-Copy feedback does not include the value. Bypass clears copied values from the
-clipboard after the configured timeout. See the startup options in
-[CLI.md](CLI.md#bypass-start-the-tui).
+Copy feedback does not include the value. On a local desktop, Bypass checks
+the clipboard after the [configured timeout](CLI.md#bypass-start-the-tui).
+It clears the value only if it matches a Bypass copy. If Bypass cannot
+confirm a copy or clear the clipboard, check it and clear it manually.
+
+**Over SSH, clear the local clipboard manually.** Bypass sends an OSC 52
+request to your terminal. The terminal can ignore it even if Bypass says
+“copied”. Bypass cannot read or clear that clipboard on timeout, lock or exit.
 
 ## Settings
 
