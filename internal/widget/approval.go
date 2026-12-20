@@ -82,6 +82,15 @@ func (s *Session) targets(ctx context.Context, references []string) ([]Target, e
 		if err != nil {
 			return nil, err
 		}
+		// An exact stored name wins over an alias. This lets references name
+		// custom fields such as `password` without silently selecting the
+		// standard `Password` field.
+		for _, item := range fields {
+			if item.Name == ref.Field {
+				field = ref.Field
+				break
+			}
+		}
 		found := field == "TOTP" && selected.HasTOTP
 		for _, item := range fields {
 			if item.Name == field {

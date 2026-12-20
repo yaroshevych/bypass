@@ -361,6 +361,10 @@ func (s *Session) CopyReference(ctx context.Context, id, field string) error {
 	if err != nil {
 		return err
 	}
+	resolved, err := s.targets(ctx, []string{ref})
+	if err != nil || len(resolved) != 1 || resolved[0].EntryID != selected.UUID || resolved[0].Field != field {
+		return errors.New("entry reference cannot uniquely identify the selected field")
+	}
 	value := []byte(ref)
 	defer clear(value)
 	return s.clipboard.Copy(ctx, value, time.Now(), s.clipboardTimeout)

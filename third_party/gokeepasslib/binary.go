@@ -152,23 +152,36 @@ func (wc writeCloser) Close() error {
 func (b *Binary) SetContent(c []byte) error {
 	buff := &bytes.Buffer{}
 
-	var writer io.WriteCloser
+	var writer io.Writer
+	var encoder io.WriteCloser
 
 	if b.isKDBX4 {
-		writer = writeCloser{Writer: buff}
+		writer = buff
 	} else {
-		writer = base64.NewEncoder(base64.StdEncoding, buff)
+		encoder = base64.NewEncoder(base64.StdEncoding, buff)
+		writer = encoder
 	}
 
 	if b.Compressed.Bool {
-		writer = gzip.NewWriter(writer)
+		compressor := gzip.NewWriter(writer)
+		writer = compressor
+		_, err := compressor.Write(c)
+		if err != nil {
+			return err
+		}
+		if err := compressor.Close(); err != nil {
+			return err
+		}
+	} else {
+		_, err := writer.Write(c)
+		if err != nil {
+			return err
+		}
 	}
-	_, err := writer.Write(c)
-	if err != nil {
-		return err
-	}
-	if err := writer.Close(); err != nil {
-		return err
+	if encoder != nil {
+		if err := encoder.Close(); err != nil {
+			return err
+		}
 	}
 	b.Content = buff.Bytes()
 

@@ -54,7 +54,7 @@ func TestSessionVaultLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := backend.Apply(ctx, db, creds, vault.Change{Kind: vault.AddEntry, GroupUUID: db.RootUUID, Values: map[string]string{"Title": "Example", "Tags": "Favorite", "URL": "", "Notes": "first\nsecond", "TOTP Seed": "JBSWY3DPEHPK3PXP"}, PasswordChanged: true, Password: []byte("synthetic secret")}, filepath.Join(t.TempDir(), "backups"))
+	updated, err := backend.Apply(ctx, db, creds, vault.Change{Kind: vault.AddEntry, GroupUUID: db.RootUUID, Values: map[string]string{"Title": "Example", "Tags": "Favorite", "URL": "", "Notes": "first\nsecond", "TOTP Seed": "JBSWY3DPEHPK3PXP"}, CustomFields: []vault.Field{{Name: "password", Value: "custom secret", Protected: true}}, PasswordChanged: true, Password: []byte("synthetic secret")}, filepath.Join(t.TempDir(), "backups"))
 	db.Clear()
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +111,16 @@ func TestSessionVaultLifecycle(t *testing.T) {
 	if !foundPassword {
 		t.Fatal("nonempty password field is missing or unmasked")
 	}
+	// A custom field that differs only by case must remain addressable by its
+	// exact name even when a standard field has the same alias.
+	customRef, err := relativeFieldReference("", "Example", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	customTargets, err := s.Targets(ctx, []string{customRef})
+	if err != nil || len(customTargets) != 1 || customTargets[0].Field != "password" {
+		t.Fatalf("custom lowercase field reference selected the wrong field: %+v, %v", customTargets, err)
+	}
 	passwordValue, _, err := s.Reveal(ctx, items[0].ID, "Password")
 	if err != nil || string(passwordValue) != "synthetic secret" {
 		t.Fatal("password reveal failed")
@@ -151,6 +161,19 @@ func TestSessionVaultLifecycle(t *testing.T) {
 	if err != nil || len(targets) != 1 {
 		t.Fatalf("target resolution failed: %v", err)
 	}
+	if err := s.CopyReference(ctx, items[0].ID, "password"); err != nil {
+		t.Fatal("custom field reference should resolve exactly: ", err)
+	}
+	customTargets, err = s.Targets(ctx, []string{string(driver.value)})
+	if err != nil || len(customTargets) != 1 || customTargets[0].Field != "password" {
+		t.Fatalf("copied custom field reference selected the wrong field: %+v, %v", customTargets, err)
+	}
+	// The actual resolver rejects a bare title duplicated in another group.
+	s.db.Entries = append(s.db.Entries, vault.Entry{UUID: "duplicate", GroupPath: "Passwords/Work", Fields: []vault.Field{{Name: "Title", Value: "Example"}, {Name: "Password", Value: "other"}}})
+	if err := s.CopyReference(ctx, items[0].ID, "Password"); err == nil {
+		t.Fatal("copied an ambiguous cross-group reference")
+	}
+	s.db.Entries = s.db.Entries[:len(s.db.Entries)-1]
 	resolved, err := s.ResolveApproved(ctx, targets)
 	if err != nil {
 		t.Fatal(err)
