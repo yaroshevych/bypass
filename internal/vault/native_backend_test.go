@@ -534,6 +534,38 @@ func TestNativeBackendMoveEntryPersistsByUUID(t *testing.T) {
 	}
 }
 
+func TestNativeBackendMoveEntryPreservesAttachmentAcrossRootGroups(t *testing.T) {
+	path, creds, db, backend := nativeFixture(t)
+	backup := filepath.Join(t.TempDir(), "backups")
+	applyFixtureChange(t, backend, &db, creds, Change{Kind: AddEntry, GroupUUID: db.RootUUID, Values: map[string]string{"Title": "Move with attachment"}}, backup)
+	entryID := db.Entries[0].UUID
+	data := []byte("attachment stays with moved entry")
+	applyFixtureChange(t, backend, &db, creds, Change{Kind: AddAttachment, EntryUUID: entryID, AttachmentName: "kept.txt", AttachmentData: data}, backup)
+
+	// KeePass permits multiple top-level groups. Add one directly to the fixture
+	// to exercise the native library's binary cleanup during a cross-root move.
+	destination := gok.NewGroup()
+	destination.Name = "Second root"
+	destinationID := uuidString(destination.UUID)
+	db.native.db.Content.Root.Groups = append(db.native.db.Content.Root.Groups, destination)
+	db.Groups = append(db.Groups, Group{UUID: destinationID, Path: "/Second root/", Name: destination.Name, SearchEnabled: true})
+
+	applyFixtureChange(t, backend, &db, creds, Change{Kind: MoveEntry, EntryUUID: entryID, GroupUUID: destinationID}, backup)
+	opened, err := backend.Open(context.Background(), path, creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Clear()
+	exported, err := backend.ExportAttachment(context.Background(), opened, creds, entryID, "kept.txt")
+	if err != nil {
+		t.Fatalf("export attachment after moving across root groups: %v", err)
+	}
+	defer zero(exported)
+	if !bytes.Equal(exported, data) {
+		t.Fatalf("attachment after move = %q, want %q", exported, data)
+	}
+}
+
 func TestNativeBackendTotpURLAndUnsupportedXMLDetection(t *testing.T) {
 	backend := NewBackend()
 	ctx := context.Background()

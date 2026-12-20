@@ -224,16 +224,16 @@ func addEntriesBinaries(result binariesUsages, entries []Entry) {
 
 func addGroupBinaries(result binariesUsages, parent *Group) {
 	addEntriesBinaries(result, parent.Entries)
-	for _, group := range parent.Groups {
-		g := group
-
-		addGroupBinaries(result, &g)
+	for i := range parent.Groups {
+		addGroupBinaries(result, &parent.Groups[i])
 	}
 }
 
 func (db *Database) getBinariesUsages() binariesUsages {
 	result := binariesUsages{}
 
-	addGroupBinaries(result, &db.Content.Root.Groups[0])
+	for i := range db.Content.Root.Groups {
+		addGroupBinaries(result, &db.Content.Root.Groups[i])
+	}
 	return result
 }
