@@ -43,6 +43,11 @@ func TestPublicCancelOfPendingOpenDropsLateDatabase(t *testing.T) {
 }
 
 func TestPublicFullLockDropsPendingSecondaryOpen(t *testing.T) {
+	t.Run("in flight", func(t *testing.T) { testFullLockSecondaryOpen(t, false) })
+	t.Run("queued success", func(t *testing.T) { testFullLockSecondaryOpen(t, true) })
+}
+
+func testFullLockSecondaryOpen(t *testing.T, queued bool) {
 	backend := &boundaryOpenBackend{started: make(chan struct{}), release: make(chan struct{})}
 	cleanupBoundaryRelease(t, backend.release)
 	m := New(Options{Backend: backend, Settings: platform.Settings{BackupDir: t.TempDir()}})
@@ -62,6 +67,16 @@ func TestPublicFullLockDropsPendingSecondaryOpen(t *testing.T) {
 	result := make(chan tea.Msg, 1)
 	go func() { result <- cmd() }()
 	awaitBoundary(t, backend.started)
+	// An already successful result can wait in the event queue across lock.
+	// Canceling the worker cannot revoke that result.
+	var msg tea.Msg
+	if queued {
+		close(backend.release)
+		msg = awaitBoundary(t, result)
+		if opened, ok := msg.(openedMsg); !ok || opened.err != nil || opened.db == nil {
+			t.Fatal("expected a successful secondary open before lock")
+		}
+	}
 	updateKey(m, key("P"))
 	updateKey(m, key("L"))
 	if !m.pinFullLock || m.pinFocus != 1 {
@@ -72,8 +87,10 @@ func TestPublicFullLockDropsPendingSecondaryOpen(t *testing.T) {
 	if m.gate.Protected() || first.Database() != nil {
 		t.Fatal("full lock did not leave all existing sessions locked")
 	}
-	close(backend.release)
-	msg := awaitBoundary(t, result)
+	if !queued {
+		close(backend.release)
+		msg = awaitBoundary(t, result)
+	}
 	m.Update(msg)
 	if len(m.ws.Sessions) != 1 || len(backend.result.Entries) != 0 {
 		t.Fatal("late secondary open resurrected a vault after full lock")
