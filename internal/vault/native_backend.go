@@ -1642,9 +1642,17 @@ func (b *NativeBackend) ExportAttachment(ctx context.Context, db *Database, _ Cr
 			if bin == nil {
 				return nil, ErrMalformed
 			}
-			data, err := bin.GetContentBytes()
-			if err != nil {
-				return nil, err
+			var data []byte
+			if s.db.Header != nil && s.db.Header.IsKdbx4() {
+				// KDBX 4 stores attachment bytes directly. Decoding them as Base64
+				// corrupts payloads that happen to contain valid Base64 text.
+				data = bin.Content
+			} else {
+				var err error
+				data, err = bin.GetContentBytes()
+				if err != nil {
+					return nil, err
+				}
 			}
 			// GetContentBytes can return the native database's backing slice.
 			// Callers own and wipe the returned bytes, so never expose that slice.
