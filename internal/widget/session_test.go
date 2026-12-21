@@ -117,9 +117,8 @@ func TestSessionVaultLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	customTargets, err := s.Targets(ctx, []string{customRef})
-	if err != nil || len(customTargets) != 1 || customTargets[0].Field != "password" {
-		t.Fatalf("custom lowercase field reference selected the wrong field: %+v, %v", customTargets, err)
+	if _, err := s.Targets(ctx, []string{customRef}); err == nil {
+		t.Fatal("accepted a custom field reference that collides with a standard alias")
 	}
 	passwordValue, _, err := s.Reveal(ctx, items[0].ID, "Password")
 	if err != nil || string(passwordValue) != "synthetic secret" {
@@ -161,12 +160,8 @@ func TestSessionVaultLifecycle(t *testing.T) {
 	if err != nil || len(targets) != 1 {
 		t.Fatalf("target resolution failed: %v", err)
 	}
-	if err := s.CopyReference(ctx, items[0].ID, "password"); err != nil {
-		t.Fatal("custom field reference should resolve exactly: ", err)
-	}
-	customTargets, err = s.Targets(ctx, []string{string(driver.value)})
-	if err != nil || len(customTargets) != 1 || customTargets[0].Field != "password" {
-		t.Fatalf("copied custom field reference selected the wrong field: %+v, %v", customTargets, err)
+	if err := s.CopyReference(ctx, items[0].ID, "password"); err == nil {
+		t.Fatal("copied a custom field reference that collides with a standard alias")
 	}
 	// The actual resolver rejects a bare title duplicated in another group.
 	s.db.Entries = append(s.db.Entries, vault.Entry{UUID: "duplicate", GroupPath: "Passwords/Work", Fields: []vault.Field{{Name: "Title", Value: "Example"}, {Name: "Password", Value: "other"}}})
