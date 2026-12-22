@@ -100,10 +100,12 @@ func (bs *Binaries) Add(c []byte, options ...BinaryOption) *Binary {
 func (b Binary) GetContentBytes() ([]byte, error) {
 	// Check for base64 content (KDBX 3.1), if it fail try with KDBX 4
 	decoded := make([]byte, base64.StdEncoding.DecodedLen(len(b.Content)))
-	_, err := base64.StdEncoding.Decode(decoded, b.Content)
+	n, err := base64.StdEncoding.Decode(decoded, b.Content)
 	if err != nil {
 		// KDBX 4 doesn't encode it
 		decoded = b.Content[:]
+	} else {
+		decoded = decoded[:n]
 	}
 
 	if b.Compressed.Bool {
