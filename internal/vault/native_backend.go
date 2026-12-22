@@ -1438,7 +1438,20 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 }
 
 func (b *NativeBackend) modelUnderLock(old *Database) (*Database, error) {
-	return nativeModel(old.native)
+	s := old.native
+	if err := s.db.UnlockProtectedEntries(); err != nil {
+		return nil, ErrMalformed
+	}
+	s.protectedLocked = false
+	model, err := nativeModel(s)
+	if lockErr := s.db.LockProtectedEntries(); lockErr != nil {
+		if model != nil {
+			model.Clear()
+		}
+		return nil, ErrMalformed
+	}
+	s.protectedLocked = true
+	return model, err
 }
 func setNativeValue(e *gok.Entry, key, value string, protected bool) {
 	if key == "Tags" {
@@ -1742,6 +1755,7 @@ func (b *NativeBackend) ChangeCredentialsAllowingMetadataLoss(ctx context.Contex
 		return nil, ErrUnlock
 	}
 	candidate.Credentials = next
+	candidate.Content.Meta.MasterKeyChanged = nativeTimestamp()
 	revision, err = Revision(s.path)
 	if err != nil || revision != db.Revision {
 		scrubNativeDatabase(candidate)
@@ -1766,7 +1780,7 @@ func (b *NativeBackend) ChangeCredentialsAllowingMetadataLoss(ctx context.Contex
 	s.lossFields = nil
 	s.protectedLocked = true
 	scrubNativeDatabase(originalDB)
-	fresh, err := nativeModel(s)
+	fresh, err := b.modelUnderLock(db)
 	if err != nil {
 		return nil, err
 	}
