@@ -1649,30 +1649,27 @@ func (b *NativeBackend) ExportAttachment(ctx context.Context, db *Database, _ Cr
 	if e == nil {
 		return nil, ErrUnsupported
 	}
-	for _, ref := range e.Binaries {
-		if ref.Name == name {
-			bin := ref.Find(s.db)
-			if bin == nil {
-				return nil, ErrMalformed
-			}
-			var data []byte
-			if s.db.Header != nil && s.db.Header.IsKdbx4() {
-				// KDBX 4 stores attachment bytes directly. Decoding them as Base64
-				// corrupts payloads that happen to contain valid Base64 text.
-				data = bin.Content
-			} else {
-				var err error
-				data, err = bin.GetContentBytes()
-				if err != nil {
-					return nil, err
-				}
-			}
-			// GetContentBytes can return the native database's backing slice.
-			// Callers own and wipe the returned bytes, so never expose that slice.
-			return append([]byte(nil), data...), nil
+	index, err := selectedAttachmentIndex(e, Change{AttachmentName: name})
+	if err != nil {
+		return nil, err
+	}
+	ref := &e.Binaries[index]
+	bin := ref.Find(s.db)
+	if bin == nil {
+		return nil, ErrMalformed
+	}
+	var data []byte
+	if s.db.Header != nil && s.db.Header.IsKdbx4() {
+		// KDBX 4 stores raw attachment bytes, which can resemble Base64.
+		data = bin.Content
+	} else {
+		data, err = bin.GetContentBytes()
+		if err != nil {
+			return nil, err
 		}
 	}
-	return nil, ErrUnsupported
+	// Callers own and wipe the result; never expose the database backing slice.
+	return append([]byte(nil), data...), nil
 }
 
 func (b *NativeBackend) InfoDatabase(ctx context.Context, db *Database) (DatabaseInfo, error) {

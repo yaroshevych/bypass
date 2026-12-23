@@ -226,7 +226,13 @@ func (m *Model) attachmentListKey(k tea.KeyMsg) tea.Cmd {
 			state.err = "Select an attachment to export."
 			return nil
 		}
-		state.action, state.targetName, state.targetIndex, state.phase = "export", entry.AttachmentNames[state.selected-1], state.selected-1, "path"
+		index := state.selected - 1
+		name := entry.AttachmentNames[index]
+		if attachmentNameIsAmbiguous(entry.AttachmentNames, index) {
+			state.err = "Can't export attachments with duplicate names."
+			return nil
+		}
+		state.action, state.targetName, state.targetIndex, state.phase = "export", name, index, "path"
 		state.confirmProceed = false
 		state.input.clear()
 		state.err = ""
@@ -425,6 +431,10 @@ func (m *Model) startAttachmentExport(state *extraState) tea.Cmd {
 		state.err = "Entry is no longer available."
 		return nil
 	}
+	if attachmentNameIsAmbiguous(entry.AttachmentNames, state.targetIndex) || state.targetIndex < 0 || state.targetIndex >= len(entry.AttachmentNames) || entry.AttachmentNames[state.targetIndex] != state.targetName {
+		state.err = "Can't export attachments with duplicate or changed names."
+		return nil
+	}
 	if _, err := os.Lstat(state.path); err == nil || !errors.Is(err, os.ErrNotExist) {
 		state.err = "Destination already exists or cannot be checked; choose another path."
 		return nil
@@ -452,4 +462,16 @@ func (m *Model) startAttachmentExport(state *extraState) tea.Cmd {
 		err := core.ExportAttachmentToFile(ctx, snapshot, entryID, name, path)
 		return extrasExportMsg{state: state, err: err}
 	}
+}
+
+func attachmentNameIsAmbiguous(names []string, index int) bool {
+	if index < 0 || index >= len(names) {
+		return false
+	}
+	for i, name := range names {
+		if i != index && name == names[index] {
+			return true
+		}
+	}
+	return false
 }

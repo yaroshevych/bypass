@@ -432,6 +432,9 @@ func TestNativeAttachmentMutationRejectsAmbiguousNameAndSelectsOneReference(t *t
 	second := db.native.db.AddBinary([]byte("second payload"))
 	entry.Binaries = append(entry.Binaries, first.CreateReference("same.bin"), second.CreateReference("same.bin"))
 	db.Entries[0].AttachmentNames = []string{"same.bin", "same.bin"}
+	if _, err := backend.ExportAttachment(context.Background(), db, creds, db.Entries[0].UUID, "same.bin"); !errors.Is(err, ErrAmbiguousAttachment) {
+		t.Fatalf("ambiguous export error = %v", err)
+	}
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

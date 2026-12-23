@@ -69,6 +69,23 @@ func TestSaveRejectsAmbiguousAttachment(t *testing.T) {
 	}
 }
 
+func TestAttachmentManagementExportRejectsAmbiguousName(t *testing.T) {
+	db := extrasEntryDB(filepath.Join(t.TempDir(), "vault.kdbx"))
+	db.Entries[0].AttachmentNames = []string{"first.txt", "same.txt", "same.txt"}
+	backend := &extrasTestBackend{exportData: []byte("contents")}
+	m := newExtrasTestModel(t, db, backend)
+	defer m.Close()
+	m.openAttachments()
+	m.extras.selected = 2
+	m.extrasKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
+	if m.extras == nil || m.extras.phase != "" || m.extras.action != "" || !strings.Contains(m.extras.err, "duplicate") {
+		t.Fatalf("ambiguous export was not rejected in the list: %#v", m.extras)
+	}
+	if backend.exportCalls != 0 {
+		t.Fatal("ambiguous export fetched attachment contents")
+	}
+}
+
 func TestSaveDialogResponsive(t *testing.T) {
 	for _, appearance := range []string{"classic", "compact"} {
 		for _, size := range [][2]int{{48, 16}, {80, 24}} {
