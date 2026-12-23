@@ -72,18 +72,24 @@ func WithKDBXv31Binary(binary *Binary) {
 // Note: this function should not be used directly,
 // use `Database.AddBinary(c []byte) *Binary` instead
 func (bs *Binaries) Add(c []byte, options ...BinaryOption) *Binary {
-	for _, binary := range *bs {
-		if bytes.Equal(binary.Content, c) {
-			return &binary
-		}
-	}
-
 	binary := Binary{
 		Compressed: w.NewBoolWrapper(true),
 	}
 
 	for _, option := range options {
 		option(&binary)
+	}
+
+	// KDBX 3 stores binaries as Base64-encoded (and often gzip-compressed)
+	// content, so comparing Content to the plaintext input can return an
+	// unrelated attachment. Keep the raw comparison for KDBX 4, whose binary
+	// content is stored directly. KDBX 3 additions intentionally skip deduping.
+	if binary.isKDBX4 {
+		for i := range *bs {
+			if bytes.Equal((*bs)[i].Content, c) {
+				return &(*bs)[i]
+			}
+		}
 	}
 
 	if len(*bs) == 0 {
