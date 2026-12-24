@@ -6,6 +6,7 @@ import (
 	runpkg "bypass/internal/run"
 	wipebuf "bypass/internal/secret"
 	"bypass/internal/session"
+	"bypass/internal/vault"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -75,6 +76,32 @@ func (m *Model) runGrantJob(p *runpkg.Pending, targets []runTarget, mode string)
 			result.err = fmt.Errorf("identity required for session approval")
 			return result
 		}
+		// Validate standard aliases against the backend's complete field list.
+		// The entry list used to locate targets is intentionally lightweight and
+		// may not contain custom fields. Do this before honoring session grants.
+		for _, target := range targets {
+			if !target.standardAlias {
+				continue
+			}
+			ref, err := runpkg.ParseReference(target.ref)
+			if err != nil || ref.Field == target.field {
+				continue
+			}
+			snapshot := snapshots[target.session]
+			if snapshot.core == nil || !snapshot.core.CanEntryDetails() {
+				result.err = fmt.Errorf("field alias validation unavailable")
+				return result
+			}
+			fields, err := snapshot.core.EntryDetails(p.Context, snapshot.data, target.entry)
+			if err != nil {
+				result.err = err
+				return result
+			}
+			if fieldsHaveExactName(fields, ref.Field) {
+				result.err = fmt.Errorf("reference field alias is ambiguous")
+				return result
+			}
+		}
 		if mode == "check" && !allowed {
 			result.needsApproval = true
 			return result
@@ -95,4 +122,13 @@ func (m *Model) runGrantJob(p *runpkg.Pending, targets []runTarget, mode string)
 		}
 		return result
 	}
+}
+
+func fieldsHaveExactName(fields []vault.Field, name string) bool {
+	for _, field := range fields {
+		if field.Name == name {
+			return true
+		}
+	}
+	return false
 }

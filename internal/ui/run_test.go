@@ -22,6 +22,92 @@ type partialRunResolver struct {
 	first []byte
 }
 
+type runAliasResolver struct {
+	fields       []vault.Field
+	resolveCalls int
+}
+
+func (*runAliasResolver) Open(context.Context, string, vault.Credentials) (*vault.Database, error) {
+	return nil, errors.New("unexpected open")
+}
+
+func (b *runAliasResolver) ResolveField(context.Context, *vault.Database, vault.Credentials, string, string) ([]byte, error) {
+	b.resolveCalls++
+	return []byte("standard-value"), nil
+}
+
+func (b *runAliasResolver) EntryDetails(context.Context, *vault.Database, string) ([]vault.Field, error) {
+	return append([]vault.Field(nil), b.fields...), nil
+}
+
+func TestRunGrantRejectsCollidingStandardAliasBeforeSessionGrant(t *testing.T) {
+	backend := &runAliasResolver{fields: []vault.Field{
+		{Name: "Password", Value: "standard"},
+		{Name: "password", Value: "custom"},
+	}}
+	m := New(Options{Backend: backend})
+	db := &vault.Database{Path: "/vault", RootUUID: "root", Entries: []vault.Entry{{UUID: "entry", Fields: []vault.Field{{Name: "Title", Value: "Example"}, {Name: "Password", Protected: true}}}}}
+	m.ws.Open(db)
+	session := m.ws.ActiveSession()
+	identity := runpkg.Identity{Digest: "synthetic-identity"}
+	p := &runpkg.Pending{Context: context.Background(), Identity: identity}
+	targets, err := m.resolveRunTargets(&runpkg.Pending{Context: context.Background(), Request: runpkg.Request{References: []string{"bypass://Example#password"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 1 || !targets[0].standardAlias || targets[0].field != "Password" {
+		t.Fatalf("alias target = %#v", targets)
+	}
+	m.runs = &runState{grants: map[runSessionGrant]string{{session.ID, runSessionPrincipal(identity, targets), "entry", "Password"}: "trusted"}}
+	result := m.runGrantJob(p, targets, "check")().(runResult)
+	if result.err == nil || result.needsApproval {
+		t.Fatalf("ambiguous alias result = err %v, needsApproval %t", result.err, result.needsApproval)
+	}
+	if backend.resolveCalls != 0 {
+		t.Fatalf("ambiguous alias reached value resolver %d times", backend.resolveCalls)
+	}
+}
+
+func TestRunGrantKeepsUnambiguousStandardAlias(t *testing.T) {
+	backend := &runAliasResolver{fields: []vault.Field{{Name: "Password", Value: "standard"}}}
+	m := New(Options{Backend: backend})
+	db := &vault.Database{Path: "/vault", RootUUID: "root", Entries: []vault.Entry{{UUID: "entry", Fields: []vault.Field{{Name: "Title", Value: "Example"}, {Name: "Password", Protected: true}}}}}
+	m.ws.Open(db)
+	session := m.ws.ActiveSession()
+	identity := runpkg.Identity{Digest: "synthetic-identity"}
+	p := &runpkg.Pending{Context: context.Background(), Identity: identity}
+	targets, err := m.resolveRunTargets(&runpkg.Pending{Context: context.Background(), Request: runpkg.Request{References: []string{"bypass://Example#password"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.runs = &runState{grants: map[runSessionGrant]string{{session.ID, runSessionPrincipal(identity, targets), "entry", "Password"}: "trusted"}}
+	result := m.runGrantJob(p, targets, "check")().(runResult)
+	if result.err != nil || result.needsApproval || backend.resolveCalls != 1 {
+		t.Fatalf("unambiguous alias result = err %v, needsApproval %t, resolve calls %d", result.err, result.needsApproval, backend.resolveCalls)
+	}
+	result.secrets.Clear()
+}
+
+func TestRunGrantKeepsCanonicalPasswordWithCaseVariantCustomField(t *testing.T) {
+	backend := &runAliasResolver{fields: []vault.Field{{Name: "Password", Value: "standard"}, {Name: "password", Value: "custom"}}}
+	m := New(Options{Backend: backend})
+	db := &vault.Database{Path: "/vault", RootUUID: "root", Entries: []vault.Entry{{UUID: "entry", Fields: []vault.Field{{Name: "Title", Value: "Example"}, {Name: "Password", Protected: true}}}}}
+	m.ws.Open(db)
+	session := m.ws.ActiveSession()
+	identity := runpkg.Identity{Digest: "synthetic-identity"}
+	p := &runpkg.Pending{Context: context.Background(), Identity: identity}
+	targets, err := m.resolveRunTargets(&runpkg.Pending{Context: context.Background(), Request: runpkg.Request{References: []string{"bypass://Example#Password"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.runs = &runState{grants: map[runSessionGrant]string{{session.ID, runSessionPrincipal(identity, targets), "entry", "Password"}: "trusted"}}
+	result := m.runGrantJob(p, targets, "check")().(runResult)
+	if result.err != nil || result.needsApproval || backend.resolveCalls != 1 {
+		t.Fatalf("canonical alias result = err %v, needsApproval %t, resolve calls %d", result.err, result.needsApproval, backend.resolveCalls)
+	}
+	result.secrets.Clear()
+}
+
 func (*partialRunResolver) Open(context.Context, string, vault.Credentials) (*vault.Database, error) {
 	return nil, errors.New("unexpected open")
 }

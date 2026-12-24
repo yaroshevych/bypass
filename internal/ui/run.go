@@ -25,11 +25,12 @@ type unavailableRunReference struct{ reference string }
 func (*unavailableRunReference) Error() string { return "entry not found in unlocked vaults" }
 
 type runTarget struct {
-	ref      string
-	session  string
-	entry    string
-	field    string
-	database *vault.Database
+	ref           string
+	session       string
+	entry         string
+	field         string
+	standardAlias bool
+	database      *vault.Database
 }
 type runSessionGrant struct {
 	session, identity, entry, field string
@@ -599,19 +600,25 @@ func (m *Model) resolveRunTargets(p *runpkg.Pending) ([]runTarget, error) {
 					continue
 				}
 				field := ref.Field
+				standardAlias := false
 				switch strings.ToLower(field) {
 				case "password":
 					field = "Password"
+					standardAlias = true
 				case "username":
 					field = "UserName"
+					standardAlias = true
 				case "title":
 					field = "Title"
+					standardAlias = true
 				case "url":
 					field = "URL"
+					standardAlias = true
 				case "notes":
 					field = "Notes"
+					standardAlias = true
 				}
-				matches = append(matches, runTarget{text, id, entry.UUID, field, s.Database()})
+				matches = append(matches, runTarget{ref: text, session: id, entry: entry.UUID, field: field, standardAlias: standardAlias, database: s.Database()})
 			}
 		}
 		sort.Slice(matches, func(i, j int) bool { return matches[i].database.Path < matches[j].database.Path })
