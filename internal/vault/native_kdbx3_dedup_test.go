@@ -42,4 +42,8 @@ func TestNativeKDBX3AttachmentCollisionRoundTrip(t *testing.T) {
 	if !bytes.Equal(got, input) {
 		t.Errorf("imported %d bytes, exported %d", len(input), len(got))
 	}
+	t.Run("KeePassXC", func(t *testing.T) {
+		verifyKeePassXCAttachment(t, p, c.Password, "Files", "first", []byte("hello"))
+		verifyKeePassXCAttachment(t, p, c.Password, "Files", "second", input)
+	})
 }

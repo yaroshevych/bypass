@@ -15,6 +15,8 @@ import (
 
 	"bypass/internal/vault"
 	"bypass/internal/vaulttest"
+
+	gok "github.com/tobischo/gokeepasslib/v3"
 )
 
 func TestInteractiveAttachmentImportRenameExportAndReopen(t *testing.T) {
@@ -238,4 +240,45 @@ func clickVisibleText(t *testing.T, e *evalSession, label string) {
 		}
 	}
 	t.Fatalf("editor attachment action %q missing from screen", label)
+}
+
+// Duplicate names can exist in vaults created by other applications. The
+// management dialog is currently hidden, so exercise the available save path.
+func TestDuplicateAttachmentSaveIsRejectedTmux(t *testing.T) {
+	t.Parallel()
+	e := newEval(t)
+	defer e.close()
+	createRealVault(e)
+	raw, err := os.ReadFile(e.realDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := gok.NewDatabase()
+	db.Credentials = gok.NewPasswordCredentials(fixturePassword)
+	if err := gok.NewDecoder(bytes.NewReader(raw)).Decode(db); err != nil {
+		t.Fatal(err)
+	}
+	entry := &db.Content.Root.Groups[0].Entries[0]
+	first := db.AddBinary([]byte("first synthetic attachment"))
+	ref1 := first.CreateReference("duplicate.txt")
+	second := db.AddBinary([]byte("second synthetic attachment"))
+	entry.Binaries = append(entry.Binaries, ref1, second.CreateReference("duplicate.txt"))
+	var encoded bytes.Buffer
+	if err := gok.NewEncoder(&encoded).Encode(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.realDB, encoded.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e.startWith(e.realDB)
+	e.mustShow("UNLOCK VAULT")
+	e.typeText(fixturePassword)
+	e.key("Enter")
+	e.mustShow("Seed Entry", "duplicate.txt")
+	clickVisibleTextOccurrence(t, e, "duplicate.txt", 1)
+	e.key("x")
+	e.mustShow("can't save attachments with duplicate names")
+	if _, err := os.Stat(filepath.Join(filepath.Dir(e.realDB), "duplicate.txt")); !os.IsNotExist(err) {
+		t.Fatal("ambiguous attachment was exported")
+	}
 }

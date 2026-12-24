@@ -86,6 +86,21 @@ func TestAttachmentManagementExportRejectsAmbiguousName(t *testing.T) {
 	}
 }
 
+func TestAttachmentExportRechecksDuplicateNames(t *testing.T) {
+	dir := t.TempDir()
+	db := extrasEntryDB(filepath.Join(dir, "vault.kdbx"))
+	db.Entries[0].AttachmentNames = []string{"same.txt", "same.txt"}
+	backend := &extrasTestBackend{exportData: []byte("first")}
+	m := newExtrasTestModel(t, db, backend)
+	defer m.Close()
+	session := m.ws.ActiveSession()
+	state := &extraState{mode: extraAttachments, sessionID: session.ID, entryUUID: db.Entries[0].UUID, groupUUID: db.Entries[0].GroupUUID, action: "export", targetName: "same.txt", targetIndex: 1, path: filepath.Join(dir, "out")}
+	m.extras = state
+	if cmd := m.startAttachmentExport(state); cmd != nil || backend.exportCalls != 0 || !strings.Contains(state.err, "duplicate") {
+		t.Fatal("export did not recheck duplicate attachment names")
+	}
+}
+
 func TestSaveDialogResponsive(t *testing.T) {
 	for _, appearance := range []string{"classic", "compact"} {
 		for _, size := range [][2]int{{48, 16}, {80, 24}} {

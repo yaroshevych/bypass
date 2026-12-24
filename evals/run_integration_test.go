@@ -3,6 +3,8 @@
 package evals
 
 import (
+	"bypass/internal/vault"
+	"bypass/internal/vaulttest"
 	"bytes"
 	"context"
 	"os"
@@ -339,5 +341,62 @@ func TestRunChildSurvivesVaultLockAndTUIClose(t *testing.T) {
 	}
 	if out.String() != "survived" {
 		t.Fatal("child lost its environment")
+	}
+}
+
+func TestRunRejectsCollidingCustomFieldTmux(t *testing.T) {
+	t.Parallel()
+	e := newEval(t)
+	defer e.close()
+	createRealVault(e)
+	ctx := context.Background()
+	creds := vault.Credentials{Password: []byte(fixturePassword)}
+	defer creds.Clear()
+	backend := vaulttest.NewBackend()
+	db, err := backend.Open(ctx, e.realDB, creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := backend.Apply(ctx, db, creds, vault.Change{Kind: vault.EditEntry, EntryUUID: db.Entries[0].UUID, CustomFields: []vault.Field{{Name: "password", Value: "synthetic-custom"}}}, filepath.Join(e.root, "fixture-backups"))
+	db.Clear()
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated.Clear()
+	e.startWith(e.realDB)
+	e.mustShow("UNLOCK VAULT")
+	e.typeText(fixturePassword)
+	e.key("Enter")
+	e.mustShow("Seed Entry")
+	shell, err := filepath.EvalSymlinks("/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := func(ref string) (*exec.Cmd, *bytes.Buffer) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		t.Cleanup(cancel)
+		cmd := exec.CommandContext(ctx, appBinary, "run", "--timeout", "15s", "--", shell, "-c", `test "$RUN_SECRET" = "$EXPECTED" && printf child-started`)
+		cmd.Dir = e.pickerRoot
+		cmd.Env = append(os.Environ(), "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "RUN_SECRET="+ref, "EXPECTED="+fixtureEntryPassword)
+		var out bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		return cmd, &out
+	}
+	collision, collisionOut := launch("bypass://Seed Entry#password")
+	if err := collision.Wait(); err == nil {
+		t.Fatal("ambiguous reference ran the child")
+	}
+	if !strings.Contains(collisionOut.String(), "ambiguous") || strings.Contains(collisionOut.String(), "child-started") {
+		t.Fatalf("unexpected ambiguous request result: %s", e.redact(collisionOut.String()))
+	}
+	canonical, canonicalOut := launch("bypass://Seed Entry#Password")
+	e.mustShow("REVIEW REQUEST")
+	e.key("a")
+	if err := canonical.Wait(); err != nil || canonicalOut.String() != "child-started" {
+		t.Fatalf("canonical reference failed: %v: %s", err, e.redact(canonicalOut.String()))
 	}
 }

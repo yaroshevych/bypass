@@ -19,6 +19,7 @@ func TestNativeKDBX3UncompressedAttachmentRoundTrip(t *testing.T) {
 	raw.Content.Meta.Binaries = append(raw.Content.Meta.Binaries, gok.Binary{ID: 0, Content: []byte(base64.StdEncoding.EncodeToString([]byte("x"))), Compressed: w.NewBoolWrapper(false)})
 	raw.Content.Root.Groups[0].Entries = nil
 	e := gok.NewEntry()
+	setNativeValue(&e, "Title", "Files", false)
 	e.Binaries = append(e.Binaries, raw.Content.Meta.Binaries[0].CreateReference("x"))
 	raw.Content.Root.Groups[0].Entries = append(raw.Content.Root.Groups[0].Entries, e)
 	if err := writeNativeFileExclusive(p, raw); err != nil {
@@ -43,4 +44,5 @@ func TestNativeKDBX3UncompressedAttachmentRoundTrip(t *testing.T) {
 	if !bytes.Equal(got, []byte("x")) {
 		t.Errorf("uncompressed export got %x", got)
 	}
+	t.Run("KeePassXC", func(t *testing.T) { verifyKeePassXCAttachment(t, p, c.Password, "Files", "x", []byte("x")) })
 }
