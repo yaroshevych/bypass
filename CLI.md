@@ -304,10 +304,14 @@ Bypass neither interrupts a running command nor retracts delivered credentials.
 
 ## Supported paths and security limits
 
-`bypass run` rejects observable symlinks in executable, recognized script,
-environment-file, working-directory, and referenced vault paths. Use physical
-paths. The OS may report a physical working directory without revealing that
-the user entered it through a symlink.
+`bypass run` rejects observable symlinks in the executable, environment files,
+working directory, referenced vault paths, and scripts launched by recognized
+interpreters, including scripts specified after interpreter options or through
+common wrappers such as `env`, `nohup`, `timeout`, `nice`, `stdbuf`, `setsid`,
+`sudo`, and `doas`. Use physical paths. Inline interpreter code (`-c`, `-e`, and
+similar) and unrecognized wrappers are not inspected as script paths. The OS may
+report a physical working directory without revealing that the user entered it
+through a symlink.
 
 The command receives plaintext secrets, which its descendants can inherit.
 Output is unmasked: printed credentials can reach the agent or logs. Approval
