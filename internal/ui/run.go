@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -596,8 +597,11 @@ func (m *Model) resolveRunTargets(p *runpkg.Pending) ([]runTarget, error) {
 				if entry.Recycled || entry.Get("Title") != components[len(components)-1] {
 					continue
 				}
-				if len(components) > 1 && strings.TrimPrefix(strings.Trim(entry.GroupPath, "/"), "Passwords/") != strings.Join(components[:len(components)-1], "/") {
-					continue
+				if len(components) > 1 {
+					names, ok := vault.GroupReferenceComponents(s.Database(), entry.GroupUUID)
+					if !ok || !slices.Equal(names, components[:len(components)-1]) {
+						continue
+					}
 				}
 				field := ref.Field
 				standardAlias := false

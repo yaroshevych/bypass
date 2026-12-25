@@ -41,12 +41,12 @@ func TestRunIdentityGrantIsolationTmux(t *testing.T) {
 	t.Parallel()
 	e := newEval(t)
 	defer e.close()
-	createRealVault(e)
+	createRunVault(e)
 	e.startWith(e.realDB)
 	e.mustShow("UNLOCK VAULT")
 	e.typeText(fixturePassword)
 	e.key("Enter")
-	e.mustShow("Seed Entry")
+	e.mustShow("SeedEntry")
 
 	// A directly launched script supports session approvals, and asserts that the
 	// recipient receives its requested value but never the identity credential.
@@ -80,7 +80,7 @@ func TestRunIdentityGrantIsolationTmux(t *testing.T) {
 				cmd.Env = append(cmd.Env, item)
 			}
 		}
-		cmd.Env = append(cmd.Env, "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "RUN_SECRET=bypass://Seed Entry", "EXPECTED="+fixtureEntryPassword)
+		cmd.Env = append(cmd.Env, "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "RUN_SECRET=bypass://SeedEntry", "EXPECTED="+fixtureEntryPassword)
 		if !flag && identity != "" {
 			cmd.Env = append(cmd.Env, "BYPASS_IDENTITY="+identity)
 		}
@@ -152,7 +152,7 @@ func TestRunIdentityGrantIsolationTmux(t *testing.T) {
 	e.mustShow("UNLOCK VAULT")
 	e.typeText(fixturePassword)
 	e.key("Enter")
-	e.mustShow("Seed Entry")
+	e.mustShow("SeedEntry")
 	cmd, out = launch(dev, false)
 	e.mustShow("secret request pending")
 	e.mustShow("dev-rw")

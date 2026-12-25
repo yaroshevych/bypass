@@ -345,3 +345,97 @@ func TestReloadDetectsAtomicReplacementWithSameSizeAndMtime(t *testing.T) {
 		t.Fatalf("transient reload failure locked the session: %v", err)
 	}
 }
+
+func TestReferenceRespectsNativeGroupNames(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "vault.kdbx")
+	backend := vault.NewBackend()
+	creds := vault.Credentials{Password: []byte("synthetic master")}
+	defer creds.Clear()
+	db, err := backend.CreateWithOptions(ctx, path, creds, vault.CreateOptions{DecryptionTimeMS: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { db.Clear() }()
+	backup := filepath.Join(t.TempDir(), "backups")
+	apply := func(change vault.Change) {
+		t.Helper()
+		next, err := backend.Apply(ctx, db, creds, change, backup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.Clear()
+		db = next
+	}
+	apply(vault.Change{Kind: vault.CreateGroup, GroupUUID: db.RootUUID, NewName: "Passwords"})
+	var passwords string
+	for _, g := range db.Groups {
+		if g.Name == "Passwords" && g.ParentUUID == db.RootUUID {
+			passwords = g.UUID
+		}
+	}
+	if passwords == "" {
+		t.Fatal("missing Passwords group")
+	}
+	apply(vault.Change{Kind: vault.CreateGroup, GroupUUID: passwords, NewName: "Work"})
+	var work string
+	for _, g := range db.Groups {
+		if g.ParentUUID == passwords && g.Name == "Work" {
+			work = g.UUID
+		}
+	}
+	apply(vault.Change{Kind: vault.AddEntry, GroupUUID: work, Values: map[string]string{"Title": "Example"}, PasswordChanged: true, Password: []byte("synthetic")})
+	id := db.Entries[0].UUID
+	apply(vault.Change{Kind: vault.CreateGroup, GroupUUID: db.RootUUID, NewName: "A/B"})
+	var slash string
+	for _, g := range db.Groups {
+		if g.ParentUUID == db.RootUUID && g.Name == "A/B" {
+			slash = g.UUID
+		}
+	}
+	apply(vault.Change{Kind: vault.AddEntry, GroupUUID: slash, Values: map[string]string{"Title": "Slash"}, PasswordChanged: true, Password: []byte("synthetic")})
+	apply(vault.Change{Kind: vault.AddEntry, GroupUUID: work, Values: map[string]string{"Title": "Has Space"}, PasswordChanged: true, Password: []byte("synthetic")})
+	driver := &memoryClipboard{}
+	s := NewSession(driver, time.Minute, backup)
+	if err := s.Open(ctx, path, []byte("synthetic master")); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Lock(ctx)
+	targets, err := s.Targets(ctx, []string{"bypass://Passwords/Work/Example#Password"})
+	if err != nil || len(targets) != 1 || targets[0].EntryID != id {
+		t.Fatalf("nested reference: %v", err)
+	}
+	if _, err := s.Targets(ctx, []string{"bypass://Work/Example#Password"}); err == nil {
+		t.Fatal("matched nonexistent group")
+	}
+	if _, err := s.Targets(ctx, []string{"bypass://A/B/Slash#Password"}); err == nil {
+		t.Fatal("matched slash in a group name as nested groups")
+	}
+	if err := s.CopyReference(ctx, id, "Password"); err != nil {
+		t.Fatal(err)
+	}
+	if string(driver.value) != "bypass://Passwords/Work/Example#Password" {
+		t.Fatalf("copied reference: %s", driver.value)
+	}
+	var slashEntry string
+	for _, e := range s.db.Entries {
+		if e.Get("Title") == "Slash" {
+			slashEntry = e.UUID
+		}
+	}
+	if err := s.CopyReference(ctx, slashEntry, "Password"); err == nil {
+		t.Fatal("copied unsupported group name")
+	}
+	var spacedEntry string
+	for _, e := range s.db.Entries {
+		if e.Get("Title") == "Has Space" {
+			spacedEntry = e.UUID
+		}
+	}
+	if err := s.CopyReference(ctx, spacedEntry, "Password"); err == nil {
+		t.Fatal("copied unsupported entry name")
+	}
+	if string(driver.value) != "bypass://Passwords/Work/Example#Password" {
+		t.Fatal("rejected reference changed the clipboard")
+	}
+}

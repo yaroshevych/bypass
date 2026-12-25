@@ -208,9 +208,9 @@ func TestRunSecretValuesTakeAndClearAreSafeConcurrently(t *testing.T) {
 func TestRunAmbiguityRequiresExplicitSelection(t *testing.T) {
 	m := New(Options{})
 	for _, path := range []string{"/one", "/two"} {
-		m.ws.Open(&vault.Database{Path: path, RootUUID: "root", Entries: []vault.Entry{{UUID: "entry", GroupPath: "Passwords", Fields: []vault.Field{{Name: "Title", Value: "Seed Entry"}, {Name: "Password", Protected: true}}}}})
+		m.ws.Open(&vault.Database{Path: path, RootUUID: "root", Entries: []vault.Entry{{UUID: "entry", GroupPath: "Passwords", Fields: []vault.Field{{Name: "Title", Value: "SeedEntry"}, {Name: "Password", Protected: true}}}}})
 	}
-	p := &runpkg.Pending{Context: context.Background(), Request: runpkg.Request{Command: []string{"/bin/sh"}, References: []string{"bypass://Seed Entry"}}}
+	p := &runpkg.Pending{Context: context.Background(), Request: runpkg.Request{Command: []string{"/bin/sh"}, References: []string{"bypass://SeedEntry"}}}
 	m.Update(RunRequestMsg{p})
 	if !m.runs.visible {
 		t.Fatal("ambiguous request did not open the requests dialog")
@@ -719,13 +719,13 @@ func TestUnavailableRunReferenceExplainsFailureAndCanRetry(t *testing.T) {
 			m := New(Options{})
 			m.settings.Appearance = appearance
 			m.width, m.height = size[0], size[1]
-			p := &runpkg.Pending{Context: context.Background(), Identity: runpkg.Identity{Name: "dev-rw", Digest: "scope"}, Request: runpkg.Request{Command: []string{"/bin/sh"}, References: []string{"bypass://Missing%20Entry#password"}}}
+			p := &runpkg.Pending{Context: context.Background(), Identity: runpkg.Identity{Name: "dev-rw", Digest: "scope"}, Request: runpkg.Request{Command: []string{"/bin/sh"}, References: []string{"bypass://MissingEntry#password"}}}
 			m.updateRun(RunRequestMsg{Pending: p})
 			if !m.runs.visible {
 				t.Fatalf("%s %v unavailable request did not open requests dialog", appearance, size)
 			}
 			view := m.View()
-			for _, text := range []string{"REVIEW REQUEST", "URI: bypass://Missing%20Entry#password", "Unlock vault or check entry name", "Deny", "Close"} {
+			for _, text := range []string{"REVIEW REQUEST", "URI: bypass://MissingEntry#password", "Unlock vault or check entry name", "Deny", "Close"} {
 				if !strings.Contains(view, text) {
 					t.Errorf("%s %v missing reference feedback %q", appearance, size, text)
 				}
@@ -734,7 +734,7 @@ func TestUnavailableRunReferenceExplainsFailureAndCanRetry(t *testing.T) {
 				t.Fatal("unresolved reference offered approval")
 			}
 			m.updateRun(tea.KeyMsg{Type: tea.KeyEsc})
-			m.ws.Open(&vault.Database{Path: "/vault", RootUUID: "root", Entries: []vault.Entry{{UUID: "entry", Fields: []vault.Field{{Name: "Title", Value: "Missing Entry"}, {Name: "Password", Protected: true}}}}})
+			m.ws.Open(&vault.Database{Path: "/vault", RootUUID: "root", Entries: []vault.Entry{{UUID: "entry", Fields: []vault.Field{{Name: "Title", Value: "MissingEntry"}, {Name: "Password", Protected: true}}}}})
 			m.screen = browse
 			m.updateRun(key("S"))
 			m.updateRun(tea.KeyMsg{Type: tea.KeyEnter})
@@ -855,14 +855,14 @@ func TestRunReviewNoteInSmallPane(t *testing.T) {
 }
 
 func TestRunRequestSummaryShowsIdentityAndFields(t *testing.T) {
-	refs := []string{"bypass://Gmail", "bypass://Work/Linkedin#username", "bypass://Proton%20Mail#email"}
+	refs := []string{"bypass://Gmail", "bypass://Work/Linkedin#username", "bypass://ProtonMail#email"}
 	p := &runpkg.Pending{Context: context.Background(), Identity: runpkg.Identity{Name: "dev-rw"}, Request: runpkg.Request{References: refs}}
-	want := "dev-rw: Gmail Password, Linkedin Username, Proton Mail Email"
+	want := "dev-rw: Gmail Password, Linkedin Username, ProtonMail Email"
 	if got := runRequestSummary(p); got != want {
 		t.Fatalf("summary = %q, want %q", got, want)
 	}
 	p.Identity = runpkg.Identity{}
-	if got := runRequestSummary(p); got != "Gmail Password, Linkedin Username, Proton Mail Email" {
+	if got := runRequestSummary(p); got != "Gmail Password, Linkedin Username, ProtonMail Email" {
 		t.Fatalf("anonymous summary = %q", got)
 	}
 }
@@ -980,6 +980,32 @@ func TestRunReviewCenteredAndDimsParent(t *testing.T) {
 		centered := m.centeredDialogGeometry(layout.width, len(body))
 		if layout.x != centered.X || layout.y != centered.Y {
 			t.Errorf("%s: review not centered", appearance)
+		}
+	}
+}
+
+func TestRunReferenceUsesActualGroupHierarchy(t *testing.T) {
+	m := New(Options{})
+	defer m.Close()
+	m.runs = &runState{}
+	db := &vault.Database{Path: "/test.kdbx", RootUUID: "root", Groups: []vault.Group{{UUID: "root", Name: "Root"}, {UUID: "p", ParentUUID: "root", Name: "Passwords"}, {UUID: "pw", ParentUUID: "p", Name: "Work"}, {UUID: "work", ParentUUID: "root", Name: "Work"}, {UUID: "slash", ParentUUID: "root", Name: "A/B"}}, Entries: []vault.Entry{
+		{UUID: "nested", GroupUUID: "pw", GroupPath: "/Passwords/Work/", Fields: []vault.Field{{Name: "Title", Value: "Example"}}},
+		{UUID: "work", GroupUUID: "work", GroupPath: "/Work/", Fields: []vault.Field{{Name: "Title", Value: "Example"}}},
+		{UUID: "slash", GroupUUID: "slash", GroupPath: "/A/B/", Fields: []vault.Field{{Name: "Title", Value: "Slash"}}},
+	}}
+	m.ws.Open(db)
+	for _, tc := range []struct {
+		ref, want string
+		valid     bool
+	}{{"bypass://Passwords/Work/Example", "nested", true}, {"bypass://Work/Example", "work", true}, {"bypass://A/B/Slash", "", false}, {"bypass://A%2FB/Slash", "", false}} {
+		p := &runpkg.Pending{Context: context.Background(), Request: runpkg.Request{References: []string{tc.ref}}}
+		targets, err := m.resolveRunTargets(p)
+		if tc.valid {
+			if err != nil || len(targets) != 1 || targets[0].entry != tc.want {
+				t.Errorf("%s: targets=%v err=%v", tc.ref, targets, err)
+			}
+		} else if err == nil {
+			t.Errorf("%s matched an unsupported or nonexistent path", tc.ref)
 		}
 	}
 }

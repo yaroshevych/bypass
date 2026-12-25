@@ -15,6 +15,25 @@ import (
 	"time"
 )
 
+// Run references use a restricted ASCII syntax, so give the fixture a supported title.
+func createRunVault(e *evalSession) {
+	e.t.Helper()
+	createRealVault(e)
+	creds := vault.Credentials{Password: []byte(fixturePassword)}
+	defer creds.Clear()
+	backend := vaulttest.NewBackend()
+	db, err := backend.Open(context.Background(), e.realDB, creds)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	updated, err := backend.Apply(context.Background(), db, creds, vault.Change{Kind: vault.EditEntry, EntryUUID: db.Entries[0].UUID, Values: map[string]string{"Title": "SeedEntry"}}, filepath.Join(e.root, "fixture-backups"))
+	db.Clear()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	updated.Clear()
+}
+
 func TestSecondSessionWarnsApprovalsUnavailable(t *testing.T) {
 	t.Parallel()
 	e := newEval(t)
@@ -31,12 +50,12 @@ func TestRunApprovalAndDenialTmux(t *testing.T) {
 	t.Parallel()
 	e := newEval(t)
 	defer e.close()
-	createRealVault(e)
+	createRunVault(e)
 	e.startWith(e.realDB)
 	e.mustShow("UNLOCK VAULT")
 	e.typeText(fixturePassword)
 	e.key("Enter")
-	e.mustShow("Seed Entry")
+	e.mustShow("SeedEntry")
 	// /bin/sh is commonly a symlink on Linux; use a physical executable path.
 	shell, err := filepath.EvalSymlinks("/bin/sh")
 	if err != nil {
@@ -47,7 +66,7 @@ func TestRunApprovalAndDenialTmux(t *testing.T) {
 		t.Cleanup(cancel)
 		cmd := exec.CommandContext(ctx, appBinary, "run", "--timeout", "15s", "--", shell, "-c", `test "$RUN_SECRET" = "$EXPECTED" && printf approved`)
 		cmd.Dir = e.pickerRoot
-		cmd.Env = append(os.Environ(), "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "RUN_SECRET=bypass://Seed Entry", "EXPECTED="+fixtureEntryPassword)
+		cmd.Env = append(os.Environ(), "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "RUN_SECRET=bypass://SeedEntry", "EXPECTED="+fixtureEntryPassword)
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = &out
@@ -95,7 +114,7 @@ func TestRunApprovalAndDenialTmux(t *testing.T) {
 	second, secondOut := launch()
 	e.mustShow("Back")
 	e.key("Escape")
-	e.waitFor("two requests", func() bool { return strings.Count(e.capture(), "Seed Entry Password") >= 2 })
+	e.waitFor("two requests", func() bool { return strings.Count(e.capture(), "SeedEntry Password") >= 2 })
 	e.key("Down")
 	e.key("Enter")
 	e.mustShow("REVIEW REQUEST")
@@ -116,7 +135,7 @@ func TestRunIdentityGrantAndTimeoutTmux(t *testing.T) {
 	t.Parallel()
 	e := newEval(t)
 	defer e.close()
-	createRealVault(e)
+	createRunVault(e)
 	if err := os.Symlink(appBinary, filepath.Join(e.pickerRoot, "bypass")); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +143,7 @@ func TestRunIdentityGrantAndTimeoutTmux(t *testing.T) {
 	e.mustShow("UNLOCK VAULT")
 	e.typeText(fixturePassword)
 	e.key("Enter")
-	e.mustShow("Seed Entry")
+	e.mustShow("SeedEntry")
 	executable, err := exec.LookPath("printenv")
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +169,7 @@ func TestRunIdentityGrantAndTimeoutTmux(t *testing.T) {
 		t.Cleanup(cancel)
 		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `exec ./bypass run --timeout "$1" -- "$2" RUN_SECRET`, "bypass-test", timeout, executable)
 		cmd.Dir = directory
-		cmd.Env = append(os.Environ(), "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "RUN_SECRET=bypass://Seed Entry", "BYPASS_IDENTITY="+identity)
+		cmd.Env = append(os.Environ(), "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "RUN_SECRET=bypass://SeedEntry", "BYPASS_IDENTITY="+identity)
 		out := new(bytes.Buffer)
 		cmd.Stdout = out
 		cmd.Stderr = out
@@ -224,7 +243,7 @@ func TestRunMultiVaultSelectionTmux(t *testing.T) {
 	t.Parallel()
 	e := newEval(t)
 	defer e.close()
-	createRealVault(e)
+	createRunVault(e)
 	encrypted, err := os.ReadFile(e.realDB)
 	if err != nil {
 		t.Fatal(err)
@@ -236,11 +255,11 @@ func TestRunMultiVaultSelectionTmux(t *testing.T) {
 	e.mustShow("UNLOCK VAULT")
 	e.typeText(fixturePassword)
 	e.key("Enter")
-	e.mustShow("Seed Entry")
+	e.mustShow("SeedEntry")
 	e.openPath(e.db2)
 	e.typeText(fixturePassword)
 	e.key("Enter")
-	e.mustShow("Seed Entry")
+	e.mustShow("SeedEntry")
 	e.mustActiveVault("second.kdbx")
 	e.key("[")
 	e.mustActiveVault("seed-vault.kdbx")
@@ -265,7 +284,7 @@ func TestRunMultiVaultSelectionTmux(t *testing.T) {
 		}
 		return cmd, out
 	}
-	cmd, out := launch([]string{"ONE=bypass://Seed Entry", "TWO=bypass://seed-vault.kdbx/Seed Entry"})
+	cmd, out := launch([]string{"ONE=bypass://SeedEntry", "TWO=bypass://seed-vault.kdbx/SeedEntry"})
 	e.mustShow("secret request pending")
 	e.mustShow("Select entry with up/down")
 	e.key("Tab")
@@ -284,7 +303,7 @@ func TestRunMultiVaultSelectionTmux(t *testing.T) {
 		screen := e.capture()
 		return strings.Contains(screen, "secret request completed") && !strings.Contains(screen, "REVIEW REQUEST")
 	})
-	cmd, out = launch([]string{"ONE=bypass://second.kdbx/Seed Entry", "TWO=bypass://seed-vault.kdbx/Seed Entry"})
+	cmd, out = launch([]string{"ONE=bypass://second.kdbx/SeedEntry", "TWO=bypass://seed-vault.kdbx/SeedEntry"})
 	e.mustShow("secret request pending")
 	e.mustShow("REVIEW REQUEST", "Approve once")
 	e.key("a")
@@ -300,12 +319,12 @@ func TestRunChildSurvivesVaultLockAndTUIClose(t *testing.T) {
 	t.Parallel()
 	e := newEval(t)
 	defer e.close()
-	createRealVault(e)
+	createRunVault(e)
 	e.startWith(e.realDB)
 	e.mustShow("UNLOCK VAULT")
 	e.typeText(fixturePassword)
 	e.key("Enter")
-	e.mustShow("Seed Entry")
+	e.mustShow("SeedEntry")
 	shell, err := filepath.EvalSymlinks("/bin/sh")
 	if err != nil {
 		t.Fatal(err)
@@ -316,7 +335,7 @@ func TestRunChildSurvivesVaultLockAndTUIClose(t *testing.T) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, appBinary, "run", "--timeout", "15s", "--", shell, "-c", `touch "$MARKER"; while ! test -f "$RELEASE"; do sleep 0.02; done; test "$RUN_SECRET" = "$EXPECTED" && printf survived`)
 	cmd.Dir = e.pickerRoot
-	cmd.Env = append(os.Environ(), "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "RUN_SECRET=bypass://Seed Entry", "EXPECTED="+fixtureEntryPassword, "MARKER="+marker, "RELEASE="+release)
+	cmd.Env = append(os.Environ(), "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "RUN_SECRET=bypass://SeedEntry", "EXPECTED="+fixtureEntryPassword, "MARKER="+marker, "RELEASE="+release)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -348,7 +367,7 @@ func TestRunRejectsCollidingCustomFieldTmux(t *testing.T) {
 	t.Parallel()
 	e := newEval(t)
 	defer e.close()
-	createRealVault(e)
+	createRunVault(e)
 	ctx := context.Background()
 	creds := vault.Credentials{Password: []byte(fixturePassword)}
 	defer creds.Clear()
@@ -367,7 +386,7 @@ func TestRunRejectsCollidingCustomFieldTmux(t *testing.T) {
 	e.mustShow("UNLOCK VAULT")
 	e.typeText(fixturePassword)
 	e.key("Enter")
-	e.mustShow("Seed Entry")
+	e.mustShow("SeedEntry")
 	shell, err := filepath.EvalSymlinks("/bin/sh")
 	if err != nil {
 		t.Fatal(err)
@@ -386,14 +405,14 @@ func TestRunRejectsCollidingCustomFieldTmux(t *testing.T) {
 		}
 		return cmd, &out
 	}
-	collision, collisionOut := launch("bypass://Seed Entry#password")
+	collision, collisionOut := launch("bypass://SeedEntry#password")
 	if err := collision.Wait(); err == nil {
 		t.Fatal("ambiguous reference ran the child")
 	}
 	if !strings.Contains(collisionOut.String(), "ambiguous") || strings.Contains(collisionOut.String(), "child-started") {
 		t.Fatalf("unexpected ambiguous request result: %s", e.redact(collisionOut.String()))
 	}
-	canonical, canonicalOut := launch("bypass://Seed Entry#Password")
+	canonical, canonicalOut := launch("bypass://SeedEntry#Password")
 	e.mustShow("REVIEW REQUEST")
 	e.key("a")
 	if err := canonical.Wait(); err != nil || canonicalOut.String() != "child-started" {

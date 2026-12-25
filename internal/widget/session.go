@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"bypass/internal/clipboard"
+	"bypass/internal/run"
 	"bypass/internal/vault"
 )
 
@@ -338,7 +339,7 @@ func (s *Session) CopyReference(ctx context.Context, id, field string) error {
 		return errors.New("entry unavailable")
 	}
 	for _, entry := range s.db.Entries {
-		if !entry.Recycled && entry.UUID != id && entry.GroupPath == selected.GroupPath && entry.Get("Title") == selected.Get("Title") {
+		if !entry.Recycled && entry.UUID != id && entry.GroupUUID == selected.GroupUUID && entry.Get("Title") == selected.Get("Title") {
 			return errors.New("entry reference is ambiguous")
 		}
 	}
@@ -356,8 +357,16 @@ func (s *Session) CopyReference(ctx context.Context, id, field string) error {
 	if !found {
 		return errors.New("field unavailable")
 	}
-	group := strings.TrimPrefix(strings.Trim(selected.GroupPath, "/"), "Passwords/")
-	ref, err := relativeFieldReference(group, selected.Get("Title"), field)
+	groups, ok := vault.GroupReferenceComponents(s.db, selected.GroupUUID)
+	if !ok {
+		return errors.New("entry group is unavailable")
+	}
+	for _, group := range groups {
+		if !run.ValidReferenceComponent(group) {
+			return errors.New("group name cannot be used in a reference")
+		}
+	}
+	ref, err := relativeFieldReference(strings.Join(groups, "/"), selected.Get("Title"), field)
 	if err != nil {
 		return err
 	}

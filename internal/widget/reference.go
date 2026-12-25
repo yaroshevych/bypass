@@ -2,55 +2,46 @@ package widget
 
 import (
 	"errors"
-	"net/url"
 	"path/filepath"
 	"strings"
+
+	"bypass/internal/run"
 )
 
-// FieldReference produces an absolute Bypass URI for one vault entry field.
-// Group paths follow the same root convention as the terminal resolver.
+// FieldReference produces an absolute Bypass URI for a vault entry field.
+// groupPath contains the group components relative to the vault's root.
 func FieldReference(vaultPath, groupPath, title, field string) (string, error) {
-	if !filepath.IsAbs(vaultPath) || filepath.Clean(vaultPath) != vaultPath || title == "" || field == "" {
-		return "", errors.New("invalid field reference")
+	if !filepath.IsAbs(vaultPath) || filepath.Clean(vaultPath) != vaultPath {
+		return "", errors.New("invalid vault path")
 	}
-	components := strings.Split(strings.TrimPrefix(vaultPath, "/"), "/")
+	if !run.ValidReferenceComponent(title) || !run.ValidReferenceComponent(field) {
+		return "", errors.New("entry or field name cannot be used in a reference")
+	}
 	groupPath = strings.Trim(groupPath, "/")
-	if groupPath == "Passwords" {
-		groupPath = ""
-	} else {
-		groupPath = strings.TrimPrefix(groupPath, "Passwords/")
-	}
+	parts := []string{strings.TrimPrefix(vaultPath, "/")}
 	if groupPath != "" {
-		components = append(components, strings.Split(groupPath, "/")...)
+		parts = append(parts, groupPath)
 	}
-	components = append(components, title)
-	for i, component := range components {
-		if component == "" || strings.ContainsRune(component, 0) {
-			return "", errors.New("invalid field reference")
-		}
-		components[i] = url.PathEscape(component)
+	parts = append(parts, title)
+	ref := "bypass:///" + strings.Join(parts, "/") + "#" + field
+	if _, err := run.ParseReference(ref); err != nil {
+		return "", err
 	}
-	if strings.ContainsRune(field, 0) {
-		return "", errors.New("invalid field reference")
-	}
-	return "bypass:///" + strings.Join(components, "/") + "#" + url.PathEscape(field), nil
+	return ref, nil
 }
 
-// relativeFieldReference matches the concise references shown by the widget.
 func relativeFieldReference(groupPath, title, field string) (string, error) {
-	if title == "" || field == "" || strings.ContainsRune(title, 0) || strings.ContainsRune(field, 0) {
-		return "", errors.New("invalid field reference")
+	if !run.ValidReferenceComponent(title) || !run.ValidReferenceComponent(field) {
+		return "", errors.New("entry or field name cannot be used in a reference")
 	}
-	components := []string{}
+	parts := []string{}
 	if groupPath != "" {
-		components = append(components, strings.Split(groupPath, "/")...)
+		parts = append(parts, groupPath)
 	}
-	components = append(components, title)
-	for i, component := range components {
-		if component == "" || strings.ContainsRune(component, 0) {
-			return "", errors.New("invalid field reference")
-		}
-		components[i] = url.PathEscape(component)
+	parts = append(parts, title)
+	ref := "bypass://" + strings.Join(parts, "/") + "#" + field
+	if _, err := run.ParseReference(ref); err != nil {
+		return "", err
 	}
-	return "bypass://" + strings.Join(components, "/") + "#" + url.PathEscape(field), nil
+	return ref, nil
 }

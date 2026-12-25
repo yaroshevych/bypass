@@ -12,8 +12,9 @@ func TestParseReference(t *testing.T) {
 		want  Reference
 		bad   bool
 	}{
-		{"bypass://GitHub", Reference{Components: []string{"GitHub"}, Field: "password"}, false},
-		{"bypass:///Users/me/vault/Work/A%2FB#api%23key", Reference{Absolute: true, Components: []string{"Users", "me", "vault", "Work", "A/B"}, Field: "api#key"}, false},
+		{"bypass://GitHub", Reference{Raw: "bypass://GitHub", Components: []string{"GitHub"}, Field: "password"}, false},
+		{"bypass:///Users/me/vault/Work/Item#API_key", Reference{Raw: "bypass:///Users/me/vault/Work/Item#API_key", Absolute: true, Components: []string{"Users", "me", "vault", "Work", "Item"}, Field: "API_key"}, false},
+		{"bypass://A%20B", Reference{}, true}, {"bypass://A B", Reference{}, true}, {"bypass://A/../B", Reference{}, true}, {"bypass://A#x/y", Reference{}, true}, {"bypass://A#x%2Fy", Reference{}, true}, {"bypass://.hidden/item", Reference{Raw: "bypass://.hidden/item", Components: []string{".hidden", "item"}, Field: "password"}, false},
 		{"bypass://x#", Reference{}, true}, {"bypass://x//y", Reference{}, true}, {"bypass://x%GG", Reference{}, true},
 	}
 	for _, tt := range tests {

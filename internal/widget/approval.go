@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"bypass/internal/run"
@@ -67,8 +68,11 @@ func (s *Session) targets(ctx context.Context, references []string) ([]Target, e
 			if entry.Recycled || entry.Get("Title") != parts[len(parts)-1] {
 				continue
 			}
-			if len(parts) > 1 && strings.TrimPrefix(strings.Trim(entry.GroupPath, "/"), "Passwords/") != strings.Join(parts[:len(parts)-1], "/") {
-				continue
+			if len(parts) > 1 {
+				names, ok := vault.GroupReferenceComponents(s.db, entry.GroupUUID)
+				if !ok || !slices.Equal(names, parts[:len(parts)-1]) {
+					continue
+				}
 			}
 			if selected != nil {
 				return nil, errors.New("entry reference is ambiguous")

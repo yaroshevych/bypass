@@ -203,17 +203,16 @@ The file must exist and be open in Bypass.
 Unqualified references search unlocked vaults. Choose in Bypass if several
 entries or vaults match. You can unlock a named vault while approval is pending.
 
-### Fields and encoding
+### Fields and reference syntax
 
 Standard field names include `password`, `username`, `title`, `url`, `email`, and
 `notes`. Custom fields can be referenced by name. Attachments are not supported.
 
-Percent-encode reserved characters within individual names. For example, use
-`%23` for a literal `#` and `%20` for a space. Path separators remain `/`.
-
-```text
-bypass://work.kdbx/Services/Deployment%20Token#password
-```
+References use ASCII letters, digits, `_`, `-`, and `.` in each vault path,
+group, entry, and field component. `/` separates path components and `#`
+separates the field. Empty components, `.` and `..` are not permitted.
+Spaces, percent escapes, and other characters are unsupported. Rename the
+entry or field, or move the vault, to use names that follow these rules.
 
 ### Embedded references
 

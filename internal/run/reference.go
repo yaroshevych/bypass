@@ -5,13 +5,12 @@ import (
 	wipebuf "bypass/internal/secret"
 	"bytes"
 	"fmt"
-	"net/url"
 	"strings"
 )
 
-// Reference is a parsed secret reference. Components are decoded separately so
-// encoded slashes remain part of a name rather than becoming separators.
+// Reference is a parsed secret reference with its original URI.
 type Reference struct {
+	Raw        string
 	Absolute   bool
 	Components []string
 	Field      string
@@ -91,24 +90,34 @@ func ParseReference(s string) (Reference, error) {
 		return r, fmt.Errorf("empty secret path")
 	}
 	for _, part := range strings.Split(path, "/") {
-		if part == "" {
-			return Reference{}, fmt.Errorf("empty secret path component")
+		if !ValidReferenceComponent(part) {
+			return Reference{}, fmt.Errorf("invalid secret reference: components must contain only ASCII letters, digits, _, - or .")
 		}
-		decoded, err := url.PathUnescape(part)
-		if err != nil || decoded == "" || strings.ContainsRune(decoded, 0) {
-			return Reference{}, fmt.Errorf("invalid secret path component")
-		}
-		r.Components = append(r.Components, decoded)
+		r.Components = append(r.Components, part)
 	}
 	r.Field = "password"
 	if hasField {
-		decoded, err := url.PathUnescape(field)
-		if err != nil || decoded == "" || strings.ContainsRune(decoded, 0) {
-			return Reference{}, fmt.Errorf("invalid secret field")
+		if !ValidReferenceComponent(field) {
+			return Reference{}, fmt.Errorf("invalid secret reference: field must contain only ASCII letters, digits, _, - or .")
 		}
-		r.Field = decoded
+		r.Field = field
 	}
+	r.Raw = s
 	return r, nil
+}
+
+// ValidReferenceComponent reports whether a URI component has the supported spelling.
+func ValidReferenceComponent(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 // Substitute replaces standalone or explicitly braced references. It never

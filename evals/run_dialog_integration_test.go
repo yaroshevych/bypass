@@ -24,20 +24,20 @@ func TestRunDialogsBackDefaultAndResponsiveTmux(t *testing.T) {
 		t.Run(appearance, func(t *testing.T) {
 			e := newEval(t)
 			defer e.close()
-			createRealVault(e)
+			createRunVault(e)
 			e.writeConfig(map[string]any{"appearance": appearance})
 			e.startWith(e.realDB)
 			e.mustShow("UNLOCK VAULT")
 			e.typeText(fixturePassword)
 			e.key("Enter")
-			e.mustShow("Seed Entry")
+			e.mustShow("SeedEntry")
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			identity := "dev-rw-" + strings.Repeat("a1", 16)
 			e.secrets = append(e.secrets, identity)
 			cmd := exec.CommandContext(ctx, appBinary, "run", "--timeout", "40s", "--", shell, "-c", `test "$RUN_SECRET" = "$EXPECTED" && printf approved`)
 			cmd.Dir = e.pickerRoot
-			cmd.Env = append(os.Environ(), "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "BYPASS_IDENTITY="+identity, "RUN_SECRET=bypass://Seed Entry", "EXPECTED="+fixtureEntryPassword)
+			cmd.Env = append(os.Environ(), "HOME="+filepath.Join(e.root, "home"), "XDG_CACHE_HOME="+filepath.Join(e.root, "xdg-cache"), "XDG_CONFIG_HOME="+filepath.Join(e.root, "xdg-config"), "BYPASS_IDENTITY="+identity, "RUN_SECRET=bypass://SeedEntry", "EXPECTED="+fixtureEntryPassword)
 			var out bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if err := cmd.Start(); err != nil {

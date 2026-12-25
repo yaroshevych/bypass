@@ -73,7 +73,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(&help, `Usage: bypass run [OPTIONS] -- COMMAND [ARGS...]
 
 Run COMMAND with approved secrets from bypass:// references in
-environment variables or env files.
+environment variables or env files. Reference components use ASCII letters,
+digits, _, - and .; spaces and percent escapes are unsupported.
 
 Secrets require user approval, either previously granted or requested
 interactively in the Bypass app.
@@ -236,17 +237,11 @@ Examples:
 			}
 			source := []byte(value)
 			resolved, err := runpkg.SubstituteBytes(source, func(r runpkg.Reference) ([]byte, error) {
-				for _, ref := range list {
-					candidate, _ := runpkg.ParseReference(ref)
-					if equalReference(r, candidate) {
-						v, ok := response.Values[ref]
-						if !ok {
-							return nil, fmt.Errorf("incomplete secret response")
-						}
-						return v, nil
-					}
+				v, ok := response.Values[r.Raw]
+				if !ok {
+					return nil, fmt.Errorf("incomplete secret response")
 				}
-				return nil, fmt.Errorf("missing secret response")
+				return v, nil
 			})
 			wipebuf.Wipe(source)
 			if err != nil {
@@ -286,15 +281,4 @@ Examples:
 	// Replacing the client preserves the terminal, process group, signals and exit
 	// status. The IPC deadline never limits the launched process.
 	return syscall.Exec(executable, command, env)
-}
-func equalReference(a, b runpkg.Reference) bool {
-	if a.Absolute != b.Absolute || a.Field != b.Field || len(a.Components) != len(b.Components) {
-		return false
-	}
-	for i := range a.Components {
-		if a.Components[i] != b.Components[i] {
-			return false
-		}
-	}
-	return true
 }
