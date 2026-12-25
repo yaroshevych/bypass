@@ -10,6 +10,7 @@ const (
 	maxHeaderBytes           = 4 << 20
 	maxHeaderFieldBytes      = 1 << 20
 	maxContentBlockBytes     = 64 << 20
+	maxDecodedBinaryBytes    = 64 << 20
 	maxInnerHeaderFieldBytes = 64<<20 + 1
 	maxDatabaseContentBytes  = 256 << 20
 	maxKDFMemoryBytes        = 256 << 20

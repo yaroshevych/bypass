@@ -134,9 +134,12 @@ func (b Binary) GetContentBytes() ([]byte, error) {
 			return nil, err
 		}
 		defer reader.Close()
-		bts, err := io.ReadAll(reader)
+		bts, err := io.ReadAll(io.LimitReader(reader, maxDecodedBinaryBytes+1))
 		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil, err
+		}
+		if len(bts) > maxDecodedBinaryBytes {
+			return nil, fmt.Errorf("%w: decoded binary exceeds %d bytes", ErrCorruptedDatabase, maxDecodedBinaryBytes)
 		}
 
 		return bts, nil
