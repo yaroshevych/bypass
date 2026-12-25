@@ -41,6 +41,22 @@ func (c *DBContent) setKdbxFormatVersion(version formatVersion) {
 	c.Root.setKdbxFormatVersion(version)
 }
 
+// kdbx41Field returns the name of the first field of the content which can only
+// be represented in KDBX 4.1 files, or an empty string if there is none
+func (c *DBContent) kdbx41Field() string {
+	if c.Meta != nil {
+		if field := c.Meta.kdbx41Field(); field != "" {
+			return field
+		}
+	}
+
+	if c.Root != nil {
+		return c.Root.kdbx41Field()
+	}
+
+	return ""
+}
+
 type DBContentOption func(*DBContent)
 
 func WithDBContentFormattedTime(formatted bool) DBContentOption {
@@ -82,7 +98,6 @@ ForLoop:
 	for {
 		var headerType byte
 		var length int32
-		var data []byte
 
 		if err := binary.Read(r, binary.LittleEndian, &headerType); err != nil {
 			return err
@@ -91,27 +106,21 @@ ForLoop:
 			return err
 		}
 		if length < 0 || length > maxInnerHeaderFieldBytes {
-			return fmt.Errorf("inner header %d: invalid length %d", headerType, length)
+			return fmt.Errorf("%w: inner header %d has invalid length %d", ErrCorruptedDatabase, headerType, length)
 		}
-		if remaining, ok := r.(interface{ Len() int }); ok && int64(length) > int64(remaining.Len()) {
-			return fmt.Errorf("inner header %d: %w", headerType, io.ErrUnexpectedEOF)
-		}
-		data = make([]byte, length)
-		if err := binary.Read(r, binary.LittleEndian, &data); err != nil {
+		data, err := readBytes(r, int64(length))
+		if err != nil {
 			return err
 		}
 
 		switch headerType {
 		case InnerHeaderTerminator:
-			if length != 0 {
-				return fmt.Errorf("inner header terminator has length %d", length)
-			}
 			// End of inner header
 			break ForLoop
 		case InnerHeaderIRSID:
 			// Found InnerRandomStream ID
 			if len(data) != 4 {
-				return fmt.Errorf("inner stream ID: invalid length %d", len(data))
+				return fmt.Errorf("%w: inner stream ID has invalid length %d", ErrCorruptedDatabase, len(data))
 			}
 			ih.InnerRandomStreamID = binary.LittleEndian.Uint32(data)
 		case InnerHeaderIRSKey:
@@ -120,7 +129,7 @@ ForLoop:
 		case InnerHeaderBinary:
 			// Found a binary
 			if len(data) == 0 {
-				return fmt.Errorf("inner binary: missing protection byte")
+				return fmt.Errorf("%w: empty inner binary", ErrCorruptedDatabase)
 			}
 			var protection byte
 			reader := bytes.NewReader(data)
@@ -161,10 +170,8 @@ func (ih *InnerHeader) writeTo(w io.Writer) error {
 	}
 
 	for _, item := range ih.Binaries {
-		if len(item.Content) > maxInnerHeaderFieldBytes-1 {
-			return fmt.Errorf("inner binary exceeds %d bytes", maxInnerHeaderFieldBytes-1)
-		}
-		buf := []byte{item.MemoryProtection}
+		buf := make([]byte, 0, 1+len(item.Content))
+		buf = append(buf, item.MemoryProtection)
 		buf = append(buf, item.Content...)
 		if err := writeToInnerHeader(w, InnerHeaderBinary, buf); err != nil {
 			return err

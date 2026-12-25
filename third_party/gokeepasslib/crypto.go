@@ -2,7 +2,10 @@ package gokeepasslib
 
 import (
 	"bytes"
+	"crypto/aes"
+	"encoding/base64"
 	"errors"
+	"fmt"
 
 	"github.com/tobischo/gokeepasslib/v3/crypto"
 )
@@ -79,6 +82,18 @@ func NewEncrypterManager(
 	}
 }
 
+// cipherBlockSize returns the block size of the block cipher with the given
+// cipher ID, or 0 for a stream cipher
+func cipherBlockSize(cipherID []byte) int {
+	switch {
+	case bytes.Equal(cipherID, CipherAES), bytes.Equal(cipherID, CipherTwoFish):
+		// AES and TwoFish both use blocks of 128 bits
+		return aes.BlockSize
+	default:
+		return 0
+	}
+}
+
 // NewStreamManager initialize a new StreamManager
 func NewStreamManager(id uint32, key []byte) (*StreamManager, error) {
 	switch id {
@@ -138,22 +153,28 @@ func (cs *StreamManager) UnlockProtectedGroups(gs []Group) {
 
 // UnlockProtectedGroup unlocks a protected group
 func (cs *StreamManager) UnlockProtectedGroup(g *Group) {
-	// Some KDBX files have groups defined before entries depending on the tool that
-	// they were created with.
-	// This also influences the locking order for the stream processing.
-	// In order to correctly check the order we have to check based on the groupChildOrder value
-	// this is set during unmarshalling
-	if g.groupChildOrder == groupChildOrderGroupFirst {
-		cs.UnlockProtectedGroups(g.Groups)
-		cs.UnlockProtectedEntries(g.Entries)
-	} else {
-		cs.UnlockProtectedEntries(g.Entries)
-		cs.UnlockProtectedGroups(g.Groups)
+	// The inner random stream has to be consumed in the order of the XML
+	// document, in which some tools interleave entries and groups, e.g. by
+	// writing the groups first. This order is recorded during unmarshalling
+	var entries, groups int
+	for _, child := range g.childOrder {
+		switch {
+		case child == xmlChildEntry && entries < len(g.Entries):
+			cs.UnlockProtectedEntry(&g.Entries[entries])
+			entries++
+		case child == xmlChildGroup && groups < len(g.Groups):
+			cs.UnlockProtectedGroup(&g.Groups[groups])
+			groups++
+		}
 	}
 
-	// unset groupChildOrder as for future marshalling the order in the struct superseeds
+	// Children which were not unmarshalled follow in the order of the struct
+	cs.UnlockProtectedEntries(g.Entries[entries:])
+	cs.UnlockProtectedGroups(g.Groups[groups:])
+
+	// unset childOrder as for future marshalling the order in the struct superseeds
 	// the order in the XML
-	g.groupChildOrder = groupChildOrderDefault
+	g.childOrder = nil
 }
 
 // UnlockProtectedEntries unlocks an array of protected entries
@@ -165,13 +186,38 @@ func (cs *StreamManager) UnlockProtectedEntries(e []Entry) {
 
 // UnlockProtectedEntry unlocks a protected entry
 func (cs *StreamManager) UnlockProtectedEntry(e *Entry) {
-	for i := range e.Values {
-		if e.Values[i].Value.Protected.Bool {
-			e.Values[i].Value.Content = string(cs.Unpack(e.Values[i].Value.Content))
+	// The inner random stream has to be consumed in the order of the XML
+	// document, in which some tools write values after the history. This order
+	// is recorded during unmarshalling
+	var values, histories int
+	for _, child := range e.childOrder {
+		switch {
+		case child == xmlChildValue && values < len(e.Values):
+			cs.unlockProtectedValue(&e.Values[values])
+			values++
+		case child == xmlChildHistory && histories < len(e.Histories):
+			cs.UnlockProtectedEntries(e.Histories[histories].Entries)
+			histories++
 		}
 	}
-	for i := range e.Histories {
-		cs.UnlockProtectedEntries(e.Histories[i].Entries)
+
+	// Children which were not unmarshalled follow in the order of the struct
+	for i := range e.Values[values:] {
+		cs.unlockProtectedValue(&e.Values[values+i])
+	}
+	for i := range e.Histories[histories:] {
+		cs.UnlockProtectedEntries(e.Histories[histories+i].Entries)
+	}
+
+	// unset childOrder as for future marshalling the order in the struct superseeds
+	// the order in the XML
+	e.childOrder = nil
+}
+
+// unlockProtectedValue unlocks a value if it is protected
+func (cs *StreamManager) unlockProtectedValue(v *ValueData) {
+	if v.Value.Protected.Bool {
+		v.Value.Content = string(cs.Unpack(v.Value.Content))
 	}
 }
 
@@ -186,6 +232,10 @@ func (cs *StreamManager) LockProtectedGroups(gs []Group) {
 func (cs *StreamManager) LockProtectedGroup(g *Group) {
 	cs.LockProtectedEntries(g.Entries)
 	cs.LockProtectedGroups(g.Groups)
+
+	// unset childOrder as the values are locked in the order of the struct,
+	// which is also the order in which they are marshalled
+	g.childOrder = nil
 }
 
 // LockProtectedEntries locks an array of unprotected entries
@@ -205,6 +255,61 @@ func (cs *StreamManager) LockProtectedEntry(e *Entry) {
 	for i := range e.Histories {
 		cs.LockProtectedEntries(e.Histories[i].Entries)
 	}
+
+	// unset childOrder as the values are locked in the order of the struct,
+	// which is also the order in which they are marshalled
+	e.childOrder = nil
+}
+
+// unlockProtectedBinaries unlocks the stream-protected binaries of a KDBX v3.1
+// metadata section, replacing the stream-encrypted content with plain base64
+// encoded content (same representation as unprotected binaries), so that
+// GetContentBytes works transparently.
+// Protected meta binaries consume the inner stream cipher in XML document
+// order before any entry value does (Meta precedes Root), therefore this must
+// be called before UnlockProtectedGroups to keep the cipher stream aligned.
+func (cs *StreamManager) unlockProtectedBinaries(bs Binaries) error {
+	for i := range bs {
+		if !bs[i].isStreamProtected() {
+			continue
+		}
+
+		content := string(bs[i].Content)
+
+		// The stream cipher is consumed based on the length of the decoded
+		// content, so content which is not valid base64 has to be rejected
+		// instead of shifting every protected value after it
+		if _, err := base64.StdEncoding.DecodeString(content); err != nil {
+			return fmt.Errorf("%w (ID %d)", ErrInvalidProtectedBinary, bs[i].ID)
+		}
+
+		data := cs.Unpack(content)
+		bs[i].Content = []byte(base64.StdEncoding.EncodeToString(data))
+	}
+
+	return nil
+}
+
+// lockProtectedBinaries locks the unlocked stream-protected binaries of a
+// KDBX v3.1 metadata section, replacing the plain base64 encoded content with
+// stream-encrypted content.
+// Must be called before LockProtectedGroups to keep the cipher stream aligned
+// with the XML document order (Meta precedes Root).
+func (cs *StreamManager) lockProtectedBinaries(bs Binaries) error {
+	for i := range bs {
+		if !bs[i].isStreamProtected() {
+			continue
+		}
+
+		data, err := base64.StdEncoding.DecodeString(string(bs[i].Content))
+		if err != nil {
+			return fmt.Errorf("%w (ID %d)", ErrInvalidProtectedBinary, bs[i].ID)
+		}
+
+		bs[i].Content = []byte(cs.Pack(data))
+	}
+
+	return nil
 }
 
 // ErrUnsupportedEncrypterType is retured if no encrypter manager can be created
@@ -214,3 +319,12 @@ var ErrUnsupportedEncrypterType = errors.New("Type of encrypter unsupported")
 // ErrUnsupportedStreamType is retured if no stream manager can be created
 // due to an unsupported InnerRandomStreamID value
 var ErrUnsupportedStreamType = errors.New("Type of stream manager unsupported")
+
+// ErrInvalidProtectedBinary is retured if the content of a stream protected
+// binary is not valid base64.
+// Such content can neither be locked nor unlocked, since the amount of bytes
+// taken from the inner stream cipher depends on it, and processing it anyway
+// would corrupt every protected value which follows it.
+var ErrInvalidProtectedBinary = errors.New(
+	"gokeepasslib: content of a protected binary is not valid base64",
+)

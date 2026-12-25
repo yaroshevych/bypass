@@ -14,20 +14,6 @@ import (
 
 // Block size of 1MB - https://keepass.info/help/kb/kdbx_4.html#dataauth
 const blockSplitRate = 1048576
-const maxContentBlockBytes = 64 << 20
-const maxInnerHeaderFieldBytes = 64<<20 + 1
-const maxDatabaseContentBytes = 256 << 20
-
-func readBounded(r io.Reader, limit int64, description string) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("%s exceeds %d bytes", description, limit)
-	}
-	return data, nil
-}
 
 var (
 	errHMACVerificationFailed = errors.New("failed to verify HMAC")
@@ -62,6 +48,19 @@ func (b *BlockHMACBuilder) BuildHMAC(index uint64, length uint32, data []byte) [
 	return mac.Sum(nil)
 }
 
+// blockHeader4 is the header of a content block (Kdbx v4)
+type blockHeader4 struct {
+	HMAC   [32]byte
+	Length uint32
+}
+
+// blockHeader31 is the header of a content block (Kdbx v3.1)
+type blockHeader31 struct {
+	Index  uint32
+	Hash   [32]byte
+	Length uint32
+}
+
 // decomposeContentBlocks4 decodes the content data block by block (Kdbx v4)
 // Used to extract data blocks from the entire content
 func decomposeContentBlocks4(
@@ -69,79 +68,98 @@ func decomposeContentBlocks4(
 	masterSeed []byte,
 	transformedKey []byte,
 ) ([]byte, error) {
-	content, err := readBounded(r, maxDatabaseContentBytes, "KDBX4 content")
-	if err != nil {
-		return nil, err
-	}
+	var contentData bytes.Buffer
+
 	hmacBuilder := NewBlockHMACBuilder(masterSeed, transformedKey)
-	var decoded []byte
-	for index, offset := uint64(0), 0; ; index++ {
-		if len(content)-offset < 36 {
-			return nil, fmt.Errorf("KDBX4 block %d: %w", index, io.ErrUnexpectedEOF)
+
+	for index := uint64(0); ; index++ {
+		var header blockHeader4
+		if err := binary.Read(r, binary.LittleEndian, &header); err != nil {
+			return nil, corruptedBlockError(index, err)
 		}
-		blockHMAC := content[offset : offset+32]
-		length := binary.LittleEndian.Uint32(content[offset+32 : offset+36])
-		offset += 36
-		if length > maxContentBlockBytes {
-			return nil, fmt.Errorf("KDBX4 block %d: length %d exceeds limit", index, length)
+
+		start := contentData.Len()
+		if err := readBlockData(&contentData, r, header.Length); err != nil {
+			return nil, corruptedBlockError(index, err)
 		}
-		if uint64(length) > uint64(len(content)-offset) {
-			return nil, fmt.Errorf("KDBX4 block %d: %w", index, io.ErrUnexpectedEOF)
-		}
-		data := content[offset : offset+int(length)]
-		if subtle.ConstantTimeCompare(hmacBuilder.BuildHMAC(index, length, data), blockHMAC) == 0 {
+		data := contentData.Bytes()[start:]
+
+		calculatedHMAC := hmacBuilder.BuildHMAC(index, header.Length, data)
+
+		if subtle.ConstantTimeCompare(calculatedHMAC, header.HMAC[:]) == 0 {
 			return nil, fmt.Errorf("%w for block %d", errHMACVerificationFailed, index)
 		}
-		if length == 0 {
-			return decoded, nil
+
+		if header.Length == 0 {
+			break
 		}
-		decoded = append(decoded, data...)
-		offset += int(length)
 	}
+	return contentData.Bytes(), nil
 }
 
 // decomposeContentBlocks31 decodes the content data block by block (Kdbx v3.1)
 // Used to extract data blocks from the entire content
 func decomposeContentBlocks31(r io.Reader) ([]byte, error) {
-	content, err := readBounded(r, maxDatabaseContentBytes, "KDBX3 content")
-	if err != nil {
-		return nil, err
-	}
-	var decoded []byte
-	for index, offset := uint32(0), 0; ; index++ {
-		if len(content)-offset < 40 {
-			return nil, fmt.Errorf("KDBX3 block %d: %w", index, io.ErrUnexpectedEOF)
+	var contentData bytes.Buffer
+
+	for index := uint32(0); ; index++ {
+		var header blockHeader31
+		if err := binary.Read(r, binary.LittleEndian, &header); err != nil {
+			return nil, corruptedBlockError(uint64(index), err)
 		}
-		blockIndex := binary.LittleEndian.Uint32(content[offset : offset+4])
-		hash := content[offset+4 : offset+36]
-		length := binary.LittleEndian.Uint32(content[offset+36 : offset+40])
-		offset += 40
-		if blockIndex != index {
-			return nil, fmt.Errorf("KDBX3 block %d: invalid index %d", index, blockIndex)
+
+		if header.Index != index {
+			return nil, fmt.Errorf(
+				"%w: expected block %d, found block %d",
+				ErrCorruptedDatabase,
+				index,
+				header.Index,
+			)
 		}
-		if length == 0 {
-			if !bytes.Equal(hash, make([]byte, sha256.Size)) {
-				return nil, fmt.Errorf("KDBX3 block %d: invalid terminator hash", index)
+
+		// The final block is empty and has an empty hash
+		if header.Length == 0 {
+			if header.Hash != [32]byte{} {
+				return nil, fmt.Errorf("%w: final block %d has a hash", ErrCorruptedDatabase, index)
 			}
-			return decoded, nil
+			break
 		}
-		if length > maxContentBlockBytes {
-			return nil, fmt.Errorf("KDBX3 block %d: length %d exceeds limit", index, length)
+
+		start := contentData.Len()
+		if err := readBlockData(&contentData, r, header.Length); err != nil {
+			return nil, corruptedBlockError(uint64(index), err)
 		}
-		if uint64(length) > uint64(len(content)-offset) {
-			return nil, fmt.Errorf("KDBX3 block %d: %w", index, io.ErrUnexpectedEOF)
-		}
-		data := content[offset : offset+int(length)]
-		sum := sha256.Sum256(data)
-		if !bytes.Equal(hash, sum[:]) {
-			return nil, fmt.Errorf("KDBX3 block %d: hash mismatch", index)
-		}
-		decoded = append(decoded, data...)
-		offset += int(length)
+
 		if index == ^uint32(0) {
-			return nil, errors.New("KDBX3 block index overflow")
+			return nil, fmt.Errorf("%w: block index overflow", ErrCorruptedDatabase)
+		}
+		if sha256.Sum256(contentData.Bytes()[start:]) != header.Hash {
+			return nil, fmt.Errorf("%w: hash of block %d mismatching", ErrCorruptedDatabase, index)
 		}
 	}
+	return contentData.Bytes(), nil
+}
+
+// readBlockData appends the length bytes of block data from r to buf.
+// buf only grows with the data actually read, so a damaged length cannot
+// cause a huge allocation
+func readBlockData(buf *bytes.Buffer, r io.Reader, length uint32) error {
+	if length > maxContentBlockBytes || uint64(buf.Len())+uint64(length) > maxDatabaseContentBytes {
+		return fmt.Errorf("%w: block or total content exceeds limit", ErrCorruptedDatabase)
+	}
+	_, err := io.CopyN(buf, r, int64(length))
+	if errors.Is(err, io.EOF) {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+// corruptedBlockError wraps an error which occurred while reading a content block
+func corruptedBlockError(index uint64, err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("%w: block %d is incomplete: %w", ErrCorruptedDatabase, index, err)
+	}
+	return err
 }
 
 // composeContentBlocks4 composes every content block into a HMAC-LENGTH-DATA block scheme (Kdbx v4)
@@ -195,14 +213,16 @@ func composeContentBlocks31(w io.Writer, contentData []byte) {
 	offset := 0
 	for offset < len(contentData) {
 		var hash [32]byte
-		var length uint32
-		end := offset + blockSplitRate
-		if end > len(contentData) {
-			end = len(contentData)
-		}
-		data := contentData[offset:end]
+		var endOffset int
 
-		length = uint32(len(data))
+		if len(contentData[offset:]) >= blockSplitRate {
+			endOffset = offset + blockSplitRate
+		} else {
+			endOffset = len(contentData)
+		}
+
+		data := contentData[offset:endOffset]
+		length := uint32(len(data))
 		hash = sha256.Sum256(data)
 
 		binary.Write(w, binary.LittleEndian, index)
@@ -210,7 +230,7 @@ func composeContentBlocks31(w io.Writer, contentData []byte) {
 		binary.Write(w, binary.LittleEndian, length)
 		binary.Write(w, binary.LittleEndian, data)
 		index++
-		offset = end
+		offset = endOffset
 	}
 	binary.Write(w, binary.LittleEndian, index)
 	binary.Write(w, binary.LittleEndian, [32]byte{})

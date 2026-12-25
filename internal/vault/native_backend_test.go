@@ -15,8 +15,9 @@ import (
 
 func TestCustomDataModificationTimeSurvivesSave(t *testing.T) {
 	path, creds, db, backend := nativeFixture(t)
-	stamp := "2020-01-01T00:00:00Z"
-	db.native.db.Content.Meta.CustomData = []gok.CustomData{{Key: "plugin", Value: "value", LastModificationTime: &stamp}}
+	stamp := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	wrappedStamp := wrappers.TimeWrapper{Time: stamp}
+	db.native.db.Content.Meta.CustomData = []gok.CustomData{{Key: "plugin", Value: "value", LastModificationTime: &wrappedStamp}}
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +48,7 @@ func TestCustomDataModificationTimeSurvivesSave(t *testing.T) {
 	}
 	defer reopened.Clear()
 	items := reopened.native.db.Content.Meta.CustomData
-	if len(items) != 1 || items[0].Key != "plugin" || items[0].Value != "value" || items[0].LastModificationTime == nil || *items[0].LastModificationTime != stamp {
+	if len(items) != 1 || items[0].Key != "plugin" || items[0].Value != "value" || items[0].LastModificationTime == nil || !items[0].LastModificationTime.Time.Equal(stamp) {
 		t.Fatalf("custom metadata did not survive save: %#v", items)
 	}
 }
@@ -205,8 +206,8 @@ func TestNativeBackendProtectedValueRoundTrip(t *testing.T) {
 func TestUnsupportedMetadataConsentBacksUpBeforeLossyWrite(t *testing.T) {
 	path, creds, db, backend := nativeFixture(t)
 	defer db.Clear()
-	fields := unsupportedXMLFields([]byte(`<KeePassFile><Root><Group><PreviousParentGroup>old-parent</PreviousParentGroup></Group></Root></KeePassFile>`), false)
-	if len(fields) != 1 || fields[0] != "PreviousParentGroup (previous parent group metadata)" {
+	fields := unsupportedXMLFields([]byte(`<KeePassFile><Root><Group><UnknownPluginData>value</UnknownPluginData></Group></Root></KeePassFile>`), false)
+	if len(fields) != 1 || fields[0] != "unsupported XML path: KeePassFile/Root/Group/UnknownPluginData" {
 		t.Fatalf("unsupported metadata summary = %v", fields)
 	}
 	// Bind this detected loss to the disposable vault state.
@@ -280,24 +281,14 @@ func TestUnsupportedXMLFieldsAreContextAware(t *testing.T) {
 		want string
 	}{
 		{
-			name: "group tags",
-			xml:  `<KeePassFile><Root><Group><Tags>plugin-tag</Tags></Group></Root></KeePassFile>`,
-			want: "unsupported XML path: KeePassFile/Root/Group/Tags",
+			name: "unknown group field",
+			xml:  `<KeePassFile><Root><Group><PluginField>x</PluginField></Group></Root></KeePassFile>`,
+			want: "unsupported XML path: KeePassFile/Root/Group/PluginField",
 		},
 		{
-			name: "group custom data",
-			xml:  `<KeePassFile><Root><Group><CustomData><Item><Key>plugin</Key><Value>value</Value></Item></CustomData></Group></Root></KeePassFile>`,
-			want: "unsupported XML path: KeePassFile/Root/Group/CustomData",
-		},
-		{
-			name: "custom icon name",
-			xml:  `<KeePassFile><Meta><CustomIcons><Icon><UUID>icon-id</UUID><Name>icon-name</Name><Data>AA==</Data></Icon></CustomIcons></Meta><Root/></KeePassFile>`,
-			want: "unsupported XML path: KeePassFile/Meta/CustomIcons/Icon/Name",
-		},
-		{
-			name: "custom icon modification time",
-			xml:  `<KeePassFile><Meta><CustomIcons><Icon><UUID>icon-id</UUID><LastModificationTime>2020-01-01T00:00:00Z</LastModificationTime><Data>AA==</Data></Icon></CustomIcons></Meta><Root/></KeePassFile>`,
-			want: "unsupported XML path: KeePassFile/Meta/CustomIcons/Icon/LastModificationTime",
+			name: "name in wrong context",
+			xml:  `<KeePassFile><Meta><CustomIcons><Icon><UnexpectedName>x</UnexpectedName></Icon></CustomIcons></Meta><Root/></KeePassFile>`,
+			want: "unsupported XML path: KeePassFile/Meta/CustomIcons/Icon/UnexpectedName",
 		},
 	}
 	for _, test := range tests {
@@ -597,8 +588,8 @@ func TestNativeBackendTotpURLAndUnsupportedXMLDetection(t *testing.T) {
 	if len(result.Code) != 6 || result.PeriodSeconds != 30 || result.RemainingSeconds < 1 || result.RemainingSeconds > 30 {
 		t.Fatalf("TOTP result=%+v", result)
 	}
-	if !hasUnsupportedXML([]byte(`<?xml version="1.0"?><KeePassFile><Root><Group><PreviousParentGroup>abc</PreviousParentGroup></Group></Root></KeePassFile>`), false) {
-		t.Fatal("unmodeled KDBX 4.1 data must block writes")
+	if !hasUnsupportedXML([]byte(`<?xml version="1.0"?><KeePassFile><Root><Group><UnknownPluginData>abc</UnknownPluginData></Group></Root></KeePassFile>`), false) {
+		t.Fatal("unmodeled data must block writes")
 	}
 	if hasUnsupportedXML([]byte(`<?xml version="1.0"?><KeePassFile><Root><Group><Entry><String><Key>Title</Key><Value>x</Value></String></Entry></Group></Root></KeePassFile>`), false) {
 		t.Fatal("modeled standard data was rejected")

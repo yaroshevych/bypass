@@ -22,8 +22,16 @@ var (
 	// DefaultKDBX3Sig is the full valid default signature struct for new databases (Kdbx v3.1)
 	DefaultKDBX3Sig = Signature{BaseSignature, SecondarySignature, 1, 3}
 
+	// DefaultKDBX40Sig is the full valid default signature struct for new databases (Kdbx v4.0)
+	DefaultKDBX40Sig = Signature{BaseSignature, SecondarySignature, 0, 4}
+
+	// DefaultKDBX41Sig is the full valid default signature struct for new databases (Kdbx v4.1)
+	DefaultKDBX41Sig = Signature{BaseSignature, SecondarySignature, 1, 4}
+
 	// DefaultKDBX4Sig is the full valid default signature struct for new databases (Kdbx v4.0)
-	DefaultKDBX4Sig = Signature{BaseSignature, SecondarySignature, 0, 4}
+	//
+	// Deprecated: use DefaultKDBX40Sig instead
+	DefaultKDBX4Sig = DefaultKDBX40Sig
 
 	// DefaultSig is the full valid default signature struct for new databases (Kdbx v3.1)
 	DefaultSig = DefaultKDBX3Sig
@@ -50,23 +58,12 @@ const (
 	headerIDKdfParameters      = 11
 	headerIDPublicCustomData   = 12
 
-	// Bound memory and work taken from untrusted database headers.
-	maxHeaderBytes      = 4 << 20
-	maxHeaderFieldBytes = 1 << 20
-	maxKDFMemoryBytes   = 256 << 20
-	maxKDFIterations    = 128
-	maxKDFParallelism   = 32
-	maxKDFMemoryWork    = uint64(4) << 30
-	maxAESRounds        = 20000000
-
 	memorySize = 1024 * 1024
 
 	defaultTransformRounds = 6000
 	defaultParallelism     = 2
 	defaultIterations      = 2
 	defaultVersion         = 19
-
-	kdbxV4Version = 4
 )
 
 // CipherAES is the AES cipher ID
@@ -93,7 +90,8 @@ var CipherChaCha20 = []byte{
 	0x31, 0xDB, 0xB5, 0x9A,
 }
 
-// KdfAES3 is the AES key derivation function ID for Kdbx v3.1
+// KdfAES3 is the AES key derivation function ID introduced with KDBX v3.1.
+// KeePass 2 uses it in KDBX v4 as well.
 var KdfAES3 = []byte{
 	0xC9, 0xD9, 0xF3, 0x9A,
 	0x62, 0x8A, 0x44, 0x60,
@@ -101,7 +99,8 @@ var KdfAES3 = []byte{
 	0xC1, 0x8A, 0x4F, 0xEA,
 }
 
-// KdfAES4 is the AES key derivation function ID for Kdbx v4
+// KdfAES4 is the AES key derivation function ID introduced with KDBX v4,
+// used by KeePassXC. It uses the same transformation as KdfAES3.
 var KdfAES4 = []byte{
 	0x7C, 0x02, 0xBB, 0x82,
 	0x79, 0xA7, 0x4A, 0xC0,
@@ -109,12 +108,20 @@ var KdfAES4 = []byte{
 	0x00, 0x64, 0x82, 0x38,
 }
 
-// KdfArgon2 is the Argon2 key derivation function ID
+// KdfArgon2 is the Argon2d key derivation function ID
 var KdfArgon2 = []byte{
 	0xEF, 0x63, 0x6D, 0xDF,
 	0x8C, 0x29, 0x44, 0x4B,
 	0x91, 0xF7, 0xA9, 0xA4,
 	0x03, 0xE3, 0x0A, 0x0C,
+}
+
+// KdfArgon2id is the Argon2id key derivation function ID
+var KdfArgon2id = []byte{
+	0x9E, 0x29, 0x8B, 0x19,
+	0x56, 0xDB, 0x47, 0x73,
+	0xB2, 0x3D, 0xFC, 0x3E,
+	0xC6, 0xF0, 0xA1, 0xE6,
 }
 
 // DBHeader is the header of a database
@@ -187,18 +194,39 @@ func NewHeader() *DBHeader {
 
 // NewKDBX3Header creates a new Header with good defaults for KDBX3
 func NewKDBX3Header() *DBHeader {
+	signature := DefaultKDBX3Sig
+
 	return &DBHeader{
-		Signature:   &DefaultKDBX3Sig,
+		Signature:   &signature,
 		FileHeaders: NewKDBX3FileHeaders(),
 	}
 }
 
-// NewKDBX4Header creates a new Header with good defaults for KDBX4
-func NewKDBX4Header() *DBHeader {
+// NewKDBX40Header creates a new Header with good defaults for KDBX 4.0
+func NewKDBX40Header() *DBHeader {
+	signature := DefaultKDBX40Sig
+
 	return &DBHeader{
-		Signature:   &DefaultKDBX4Sig,
+		Signature:   &signature,
 		FileHeaders: NewKDBX4FileHeaders(),
 	}
+}
+
+// NewKDBX41Header creates a new Header with good defaults for KDBX 4.1
+func NewKDBX41Header() *DBHeader {
+	signature := DefaultKDBX41Sig
+
+	return &DBHeader{
+		Signature:   &signature,
+		FileHeaders: NewKDBX4FileHeaders(),
+	}
+}
+
+// NewKDBX4Header creates a new Header with good defaults for KDBX 4.0
+//
+// Deprecated: use NewKDBX40Header instead
+func NewKDBX4Header() *DBHeader {
+	return NewKDBX40Header()
 }
 
 // NewFileHeaders creates a new FileHeaders with good defaults
@@ -236,7 +264,10 @@ func NewKDBX3FileHeaders() *FileHeaders {
 	}
 }
 
-// NewKDBX4FileHeaders creates a new FileHeaders with good defaults for KDBX4
+// NewKDBX4FileHeaders creates a new FileHeaders with good defaults for KDBX 4
+//
+// The file headers depend on the major version only, so they are the same for
+// KDBX 4.0 and KDBX 4.1, which differ in the XML content of the database
 func NewKDBX4FileHeaders() *FileHeaders {
 	masterSeed := make([]byte, 32)
 	rand.Read(masterSeed)
@@ -303,7 +334,6 @@ func (h *DBHeader) readFrom(r io.Reader) error {
 func (fh *FileHeaders) readHeader4(r io.Reader) error {
 	var id uint8
 	var length uint32
-	var data []byte
 
 	if err := binary.Read(r, binary.LittleEndian, &id); err != nil {
 		return err
@@ -312,10 +342,10 @@ func (fh *FileHeaders) readHeader4(r io.Reader) error {
 		return err
 	}
 	if uint64(length) > maxHeaderFieldBytes {
-		return fmt.Errorf("header field %d length %d exceeds limit", id, length)
+		return fmt.Errorf("%w: header field %d exceeds size limit", ErrCorruptedDatabase, id)
 	}
-	data = make([]byte, length)
-	if err := binary.Read(r, binary.LittleEndian, &data); err != nil {
+	data, err := readBytes(r, int64(length))
+	if err != nil {
 		return err
 	}
 
@@ -326,7 +356,6 @@ func (fh *FileHeaders) readHeader4(r io.Reader) error {
 func (fh *FileHeaders) readHeader31(r io.Reader) error {
 	var id uint8
 	var length uint16
-	var data []byte
 
 	if err := binary.Read(r, binary.LittleEndian, &id); err != nil {
 		return err
@@ -335,10 +364,10 @@ func (fh *FileHeaders) readHeader31(r io.Reader) error {
 		return err
 	}
 	if uint64(length) > maxHeaderFieldBytes {
-		return fmt.Errorf("header field %d length %d exceeds limit", id, length)
+		return fmt.Errorf("%w: header field %d exceeds size limit", ErrCorruptedDatabase, id)
 	}
-	data = make([]byte, length)
-	if err := binary.Read(r, binary.LittleEndian, &data); err != nil {
+	data, err := readBytes(r, int64(length))
+	if err != nil {
 		return err
 	}
 
@@ -355,8 +384,8 @@ func (fh *FileHeaders) readFileHeader(id uint8, data []byte) error {
 	case headerIDCipherID:
 		fh.CipherID = data
 	case headerIDCompressionsFlags:
-		if len(data) != 4 {
-			return fmt.Errorf("compression flags: invalid length %d", len(data))
+		if err := checkValueLength("header", id, data, 4); err != nil {
+			return err
 		}
 		fh.CompressionFlags = binary.LittleEndian.Uint32(data)
 	case headerIDMasterSeed:
@@ -364,8 +393,8 @@ func (fh *FileHeaders) readFileHeader(id uint8, data []byte) error {
 	case headerIDTransformSeed:
 		fh.TransformSeed = data
 	case headerIDTransformRounds:
-		if len(data) != 8 {
-			return fmt.Errorf("transform rounds: invalid length %d", len(data))
+		if err := checkValueLength("header", id, data, 8); err != nil {
+			return err
 		}
 		fh.TransformRounds = binary.LittleEndian.Uint64(data)
 	case headerIDEncryptionIV:
@@ -375,8 +404,8 @@ func (fh *FileHeaders) readFileHeader(id uint8, data []byte) error {
 	case headerIDStreamStartBytes:
 		fh.StreamStartBytes = data
 	case headerIDInnerRandomStream:
-		if len(data) != 4 {
-			return fmt.Errorf("inner stream ID: invalid length %d", len(data))
+		if err := checkValueLength("header", id, data, 4); err != nil {
+			return err
 		}
 		fh.InnerRandomStreamID = binary.LittleEndian.Uint32(data)
 	case headerIDKdfParameters:
@@ -387,6 +416,33 @@ func (fh *FileHeaders) readFileHeader(id uint8, data []byte) error {
 		return fh.PublicCustomData.readVariantDictionary(data)
 	default:
 		return ErrUnknownHeaderID(id)
+	}
+	return nil
+}
+
+// kdfParameterSizes are the minimum sizes of the kdf parameters which are converted
+var kdfParameterSizes = map[string]int{
+	"$UUID": 16,
+	"R":     8,
+	"S":     32,
+	"P":     4,
+	"M":     8,
+	"I":     8,
+	"V":     4,
+}
+
+// checkValueLength checks that the value of a header or kdf parameter holds
+// at least the expected size before it is converted
+func checkValueLength(kind string, id any, value []byte, size int) error {
+	if len(value) != size {
+		return fmt.Errorf(
+			"%w: %s %v has %d bytes, expected %d",
+			ErrCorruptedDatabase,
+			kind,
+			id,
+			len(value),
+			size,
+		)
 	}
 	return nil
 }
@@ -403,24 +459,16 @@ func (k *KdfParameters) readKdfParameters(data []byte) error {
 	for _, item := range dict.Items {
 		name := string(item.Name)
 		if seen[name] {
-			return fmt.Errorf("duplicate KDF parameter %s", name)
+			return fmt.Errorf("%w: duplicate KDF parameter %s", ErrCorruptedDatabase, name)
 		}
 		seen[name] = true
-		want := 0
-		switch name {
-		case "$UUID":
-			want = 16
-		case "R", "M", "I":
-			want = 8
-		case "P", "V":
-			want = 4
-		case "S":
-			want = 32
+		if size, ok := kdfParameterSizes[string(item.Name)]; ok {
+			if err := checkValueLength("kdf parameter", string(item.Name), item.Value, size); err != nil {
+				return err
+			}
 		}
-		if want > 0 && len(item.Value) != want {
-			return fmt.Errorf("KDF parameter %s: invalid length %d", name, len(item.Value))
-		}
-		switch name {
+
+		switch string(item.Name) {
 		case "$UUID":
 			k.UUID = item.Value
 		case "R":
@@ -444,7 +492,7 @@ func (k *KdfParameters) readKdfParameters(data []byte) error {
 		}
 	}
 	if !seen["$UUID"] || !seen["S"] {
-		return errors.New("missing KDF UUID or salt")
+		return fmt.Errorf("%w: missing KDF UUID or salt", ErrCorruptedDatabase)
 	}
 	return nil
 }
@@ -582,25 +630,24 @@ func (vd *VariantDictionary) readVariantDictionary(data []byte) error {
 		}
 
 		if vdi.Type != 0x00 {
-			if err := binary.Read(r, binary.LittleEndian, &vdi.NameLength); err != nil {
+			var err error
+			if err = binary.Read(r, binary.LittleEndian, &vdi.NameLength); err != nil {
 				return err
 			}
 			if vdi.NameLength < 0 || vdi.NameLength > maxHeaderFieldBytes || int64(vdi.NameLength) > int64(r.Len()) {
-				return fmt.Errorf("invalid variant dictionary name length %d", vdi.NameLength)
+				return fmt.Errorf("%w: invalid variant dictionary name length %d", ErrCorruptedDatabase, vdi.NameLength)
 			}
-			vdi.Name = make([]byte, vdi.NameLength)
-			if err := binary.Read(r, binary.LittleEndian, &vdi.Name); err != nil {
+			if vdi.Name, err = readBytes(r, int64(vdi.NameLength)); err != nil {
 				return err
 			}
 
-			if err := binary.Read(r, binary.LittleEndian, &vdi.ValueLength); err != nil {
+			if err = binary.Read(r, binary.LittleEndian, &vdi.ValueLength); err != nil {
 				return err
 			}
 			if vdi.ValueLength < 0 || vdi.ValueLength > maxHeaderFieldBytes || int64(vdi.ValueLength) > int64(r.Len()) {
-				return fmt.Errorf("invalid variant dictionary value length %d", vdi.ValueLength)
+				return fmt.Errorf("%w: invalid variant dictionary value length %d", ErrCorruptedDatabase, vdi.ValueLength)
 			}
-			vdi.Value = make([]byte, vdi.ValueLength)
-			if err := binary.Read(r, binary.LittleEndian, &vdi.Value); err != nil {
+			if vdi.Value, err = readBytes(r, int64(vdi.ValueLength)); err != nil {
 				return err
 			}
 
@@ -801,19 +848,56 @@ func (vd *VariantDictionary) Get(key string) *VariantDictionaryItem {
 	return nil
 }
 
-type formatVersion int
+// formatVersion encodes the KDBX file format version as the major version
+// in the upper 16 bits and the minor version in the lower 16 bits.
+// That keeps the values ordered, and therefore comparable, without making
+// assumptions about the highest possible minor version.
+// It matches the encoding used by KeePass itself.
+type formatVersion uint32
 
-func isKdbx4(v formatVersion) bool {
-	return v == kdbxV4Version
+const (
+	// formatVersion31 is the KDBX 3.1 file format
+	formatVersion31 formatVersion = 3<<16 | 1
+
+	// formatVersion40 is the KDBX 4.0 file format
+	formatVersion40 formatVersion = 4 << 16
+
+	// formatVersion41 is the KDBX 4.1 file format
+	formatVersion41 formatVersion = 4<<16 | 1
+)
+
+func newFormatVersion(majorVersion, minorVersion uint16) formatVersion {
+	return formatVersion(majorVersion)<<16 | formatVersion(minorVersion)
 }
 
-// IsKdbx4 returns true if the header version equals to 4
+func (v formatVersion) String() string {
+	return fmt.Sprintf("%d.%d", v>>16, v&0xFFFF)
+}
+
+// isKdbx4 returns true for any KDBX 4 minor version,
+// since those share the same binary file format
+func isKdbx4(v formatVersion) bool {
+	return v >= formatVersion40
+}
+
+// isKdbx41 returns true for KDBX 4.1 and above,
+// which is where the KDBX 4.1 specific XML elements are supported
+func isKdbx41(v formatVersion) bool {
+	return v >= formatVersion41
+}
+
+// IsKdbx4 returns true if the header major version equals to 4
 func (h *DBHeader) IsKdbx4() bool {
-	return isKdbx4(formatVersion(h.Signature.MajorVersion))
+	return isKdbx4(h.formatVersion())
+}
+
+// IsKdbx41 returns true if the header version is at least 4.1
+func (h *DBHeader) IsKdbx41() bool {
+	return isKdbx41(h.formatVersion())
 }
 
 func (h *DBHeader) formatVersion() formatVersion {
-	return formatVersion(h.Signature.MajorVersion)
+	return newFormatVersion(h.Signature.MajorVersion, h.Signature.MinorVersion)
 }
 
 // GetSha256 returns the Sha256 hash of the header
@@ -939,8 +1023,8 @@ func (vdi VariantDictionaryItem) String() string {
 // ErrInvalidSignature is the error returned if the file signature is invalid
 type ErrInvalidSignature struct {
 	Name     string
-	Is       interface{}
-	Shouldbe interface{}
+	Is       any
+	Shouldbe any
 }
 
 func (e ErrInvalidSignature) Error() string {

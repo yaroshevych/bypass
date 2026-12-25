@@ -39,6 +39,11 @@ func (e *Encoder) Encode(db *Database) error {
 		return err
 	}
 
+	// ensure the file format version is able to hold the content of the database
+	if err = db.ensureRequiredKdbxFormatVersion(); err != nil {
+		return err
+	}
+
 	// ensure timestamps will be formatted correctly
 	db.ensureKdbxFormatVersion()
 
@@ -82,11 +87,10 @@ func (e *Encoder) Encode(db *Database) error {
 	}
 
 	// Encode xml and append header to the top
-	rawContent, err := xml.MarshalIndent(db.Content, "", "\t")
+	rawContent, err := db.marshalXMLContent()
 	if err != nil {
 		return err
 	}
-	rawContent = append(xmlHeader, rawContent...)
 
 	// Write InnerHeader (Kdbx v4)
 	if db.Header.IsKdbx4() {
@@ -98,7 +102,6 @@ func (e *Encoder) Encode(db *Database) error {
 		rawContent = append(ih.Bytes(), rawContent...)
 	}
 
-	// Do not create files that this reader would reject due to its size limit.
 	if len(rawContent) > maxDatabaseContentBytes {
 		return fmt.Errorf("database content exceeds %d bytes", maxDatabaseContentBytes)
 	}
@@ -114,6 +117,21 @@ func (e *Encoder) Encode(db *Database) error {
 	// Writes the encrypted database content
 	_, err = e.w.Write(encodedContent)
 	return err
+}
+
+// marshalXMLContent marshals the content of the database into the XML document
+// which is stored in a KDBX file
+func (db *Database) marshalXMLContent() ([]byte, error) {
+	rawContent, err := xml.MarshalIndent(db.Content, "", "\t")
+	if err != nil {
+		return nil, err
+	}
+
+	content := make([]byte, 0, len(xmlHeader)+len(rawContent))
+	content = append(content, xmlHeader...)
+	content = append(content, rawContent...)
+
+	return content, nil
 }
 
 func encodeRawContent(
@@ -151,7 +169,7 @@ func encodeRawContent(
 
 	// Always add padding, so that decoders that check for the last bytes can work correctly
 	padding := make([]byte, 16-(len(content)%16))
-	for i := 0; i < len(padding); i++ {
+	for i := range len(padding) {
 		padding[i] = byte(len(padding))
 	}
 	content = append(content, padding...)

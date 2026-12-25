@@ -2,7 +2,7 @@
 
 ## Dependencies and checks
 
-- Go 1.24+ and Make. The UI uses Bubble Tea and
+- Go 1.26+ and Make. The UI uses Bubble Tea and
   Lip Gloss; use the versions in `go.mod`.
 - `make build` builds `bin/bypass`; `make install` installs it.
 - Development recipes require `just`. End-to-end tests also require `tmux`.

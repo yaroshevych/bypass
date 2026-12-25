@@ -1,6 +1,7 @@
 package gokeepasslib
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -11,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"reflect"
 	"regexp"
 
 	"github.com/tobischo/argon2"
@@ -20,6 +20,51 @@ import (
 var (
 	errUnsupportedKeyFileXMLFormat = errors.New("Unsupported key file XML format")
 )
+
+// ErrUnsupportedKdf is returned when the key derivation function of a
+// database is not known to gokeepasslib
+var ErrUnsupportedKdf = errors.New("gokeepasslib: unsupported key derivation function")
+
+// argon2KeyFunc is the signature shared by argon2.DKey and argon2.IDKey
+type argon2KeyFunc func(
+	password, salt []byte,
+	time, memory uint32,
+	threads uint8,
+	keyLen uint32,
+) []byte
+
+// buildArgon2Key derives the transformed key with the given Argon2 variant.
+// KeePass uses the same parameters for Argon2d and Argon2id.
+func buildArgon2Key(
+	compositeKey []byte,
+	params *KdfParameters,
+	keyFunc argon2KeyFunc,
+) ([]byte, error) {
+	if params.Iterations == 0 || params.Iterations > maxKDFIterations || params.Parallelism == 0 || params.Parallelism > maxKDFParallelism || params.Memory < uint64(params.Parallelism)*8*1024 || params.Memory > maxKDFMemoryBytes || params.Memory*params.Iterations > maxKDFMemoryWork {
+		return nil, fmt.Errorf("%w: Argon2 parameters outside supported resource limits", ErrCorruptedDatabase)
+	}
+	iterations := uint32(params.Iterations)
+	parallelism := uint8(params.Parallelism)
+
+	// Argon 2 panics on these values instead of returning an error
+	if iterations < 1 || parallelism < 1 {
+		return nil, fmt.Errorf(
+			"%w: invalid argon2 iterations %d or parallelism %d",
+			ErrCorruptedDatabase,
+			params.Iterations,
+			params.Parallelism,
+		)
+	}
+
+	return keyFunc(
+		compositeKey,
+		params.Salt[:],             // Salt
+		iterations,                 // Time cost
+		uint32(params.Memory)/1024, // Memory cost
+		parallelism,                // Parallelism
+		32,                         // Hash length
+	), nil
+}
 
 // DBCredentials holds the key used to lock and unlock the database
 type DBCredentials struct {
@@ -58,34 +103,22 @@ func (c *DBCredentials) buildTransformedKey(db *Database) ([]byte, error) {
 	}
 
 	if db.Header.IsKdbx4() {
-		params := db.Header.FileHeaders.KdfParameters
-		if params == nil {
-			return nil, errors.New("missing KDF parameters")
+		if db.Header.FileHeaders.KdfParameters == nil {
+			return nil, fmt.Errorf("%w: kdf parameters are missing", ErrCorruptedDatabase)
 		}
+
+		kdfUUID := db.Header.FileHeaders.KdfParameters.UUID
+
 		switch {
-		case reflect.DeepEqual(params.UUID, KdfArgon2):
-			if params.Iterations == 0 || params.Iterations > maxKDFIterations || params.Parallelism == 0 || params.Parallelism > maxKDFParallelism || params.Memory < uint64(params.Parallelism)*8*1024 || params.Memory > maxKDFMemoryBytes || params.Memory*params.Iterations > maxKDFMemoryWork {
-				return nil, errors.New("Argon2 KDF parameters outside supported resource limits")
+		case bytes.Equal(kdfUUID, KdfArgon2):
+			return buildArgon2Key(transformedKey, db.Header.FileHeaders.KdfParameters, argon2.DKey)
+		case bytes.Equal(kdfUUID, KdfArgon2id):
+			return buildArgon2Key(transformedKey, db.Header.FileHeaders.KdfParameters, argon2.IDKey)
+		case bytes.Equal(kdfUUID, KdfAES3), bytes.Equal(kdfUUID, KdfAES4):
+			if db.Header.FileHeaders.KdfParameters.Rounds > maxAESRounds {
+				return nil, fmt.Errorf("%w: AES KDF rounds exceed limit", ErrCorruptedDatabase)
 			}
-		case reflect.DeepEqual(params.UUID, KdfAES4), reflect.DeepEqual(params.UUID, KdfAES3):
-			if params.Rounds > maxAESRounds {
-				return nil, errors.New("AES KDF rounds exceed supported limit")
-			}
-		default:
-			return nil, errors.New("unsupported KDF")
-		}
-		if reflect.DeepEqual(db.Header.FileHeaders.KdfParameters.UUID, KdfArgon2) {
-			// Argon 2
-			transformedKey = argon2.DKey(
-				transformedKey, // Master key
-				db.Header.FileHeaders.KdfParameters.Salt[:],             // Salt
-				uint32(db.Header.FileHeaders.KdfParameters.Iterations),  // Time cost
-				uint32(db.Header.FileHeaders.KdfParameters.Memory)/1024, // Memory cost
-				uint8(db.Header.FileHeaders.KdfParameters.Parallelism),  // Parallelism
-				32, // Hash length
-			)
-		} else {
-			// AES
+			// Both IDs identify AES-KDF and use the same transformation
 			key, err := cryptAESKey(
 				transformedKey,
 				db.Header.FileHeaders.KdfParameters.Salt[:],
@@ -95,10 +128,12 @@ func (c *DBCredentials) buildTransformedKey(db *Database) ([]byte, error) {
 				return nil, err
 			}
 			transformedKey = key[:]
+		default:
+			return nil, fmt.Errorf("%w: %X", ErrUnsupportedKdf, kdfUUID)
 		}
 	} else {
 		if db.Header.FileHeaders.TransformRounds > maxAESRounds {
-			return nil, errors.New("AES KDF rounds exceed supported limit")
+			return nil, fmt.Errorf("%w: AES KDF rounds exceed limit", ErrCorruptedDatabase)
 		}
 		// AES
 		key, err := cryptAESKey(
@@ -141,7 +176,7 @@ func cryptAESKey(masterKey []byte, seed []byte, rounds uint64) ([]byte, error) {
 	newKey := make([]byte, len(masterKey))
 	copy(newKey, masterKey)
 
-	for i := uint64(0); i < rounds; i++ {
+	for range rounds {
 		block.Encrypt(newKey, newKey)
 		block.Encrypt(newKey[16:], newKey[16:])
 	}

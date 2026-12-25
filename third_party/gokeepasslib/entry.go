@@ -2,6 +2,9 @@ package gokeepasslib
 
 import (
 	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
 
 	w "github.com/tobischo/gokeepasslib/v3/wrappers"
 )
@@ -15,20 +18,29 @@ func WithEntryFormattedTime(formatted bool) EntryOption {
 }
 
 // Entry is the structure which holds information about a parsed entry in a keepass database
+//
+// The order of the fields matches the order in which KeePass writes the
+// elements, as defined by the KDBX XML schema.
 type Entry struct {
-	UUID            UUID              `xml:"UUID"`
-	IconID          int64             `xml:"IconID"`
-	CustomIconUUID  UUID              `xml:"CustomIconUUID"`
-	ForegroundColor string            `xml:"ForegroundColor"`
-	BackgroundColor string            `xml:"BackgroundColor"`
-	OverrideURL     string            `xml:"OverrideURL"`
-	Tags            string            `xml:"Tags"`
-	Times           TimeData          `xml:"Times"`
-	Values          []ValueData       `xml:"String,omitempty"`
-	AutoType        AutoTypeData      `xml:"AutoType"`
-	Histories       []History         `xml:"History"`
-	Binaries        []BinaryReference `xml:"Binary,omitempty"`
-	CustomData      []CustomData      `xml:"CustomData>Item"`
+	UUID                UUID              `xml:"UUID"`
+	IconID              int64             `xml:"IconID"`
+	CustomIconUUID      UUID              `xml:"CustomIconUUID"`
+	ForegroundColor     string            `xml:"ForegroundColor"`
+	BackgroundColor     string            `xml:"BackgroundColor"`
+	OverrideURL         string            `xml:"OverrideURL"`
+	QualityCheck        *w.BoolWrapper    `xml:"QualityCheck,omitempty"` // KDBX 4.1
+	Tags                string            `xml:"Tags"`
+	PreviousParentGroup *UUID             `xml:"PreviousParentGroup,omitempty"` // KDBX 4.1
+	Times               TimeData          `xml:"Times"`
+	Values              []ValueData       `xml:"String,omitempty"`
+	Binaries            []BinaryReference `xml:"Binary,omitempty"`
+	AutoType            AutoTypeData      `xml:"AutoType"`
+	CustomData          []CustomData      `xml:"CustomData>Item"`
+	Histories           []History         `xml:"History"`
+
+	// childOrder is the order of the values and histories in the XML document.
+	// The inner random stream has to be consumed in this order when unlocking
+	childOrder []xmlChild `xml:"-"`
 }
 
 // NewEntry return a new entry with time data and uuid set
@@ -47,15 +59,142 @@ func NewEntry(options ...EntryOption) Entry {
 func (e *Entry) setKdbxFormatVersion(version formatVersion) {
 	(&e.Times).setKdbxFormatVersion(version)
 
+	setCustomDataKdbxFormatVersion(e.CustomData, version)
+
 	for i := range e.Histories {
 		(&e.Histories[i]).setKdbxFormatVersion(version)
 	}
+}
+
+// UnmarshalXML unmarshals the entry from d
+func (e *Entry) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
+	for {
+		token, err := d.Token()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return err
+		}
+		switch element := token.(type) {
+		case xml.StartElement:
+			// Propagating child errors is essential: silently dropping an
+			// unparseable child desyncs the protection stream cipher and
+			// corrupts every protected value that follows it.
+			if err := unmarshalEntryToken(e, d, element); err != nil {
+				return fmt.Errorf("failed to unmarshal entry child %q: %w", element.Name.Local, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func unmarshalEntryToken(e *Entry, d *xml.Decoder, element xml.StartElement) error {
+	switch element.Name.Local {
+	case "String":
+		var value ValueData
+		if err := d.DecodeElement(&value, &element); err != nil {
+			return err
+		}
+
+		e.Values = append(e.Values, value)
+		e.childOrder = append(e.childOrder, xmlChildValue)
+	case "History":
+		var history History
+		if err := d.DecodeElement(&history, &element); err != nil {
+			return err
+		}
+
+		e.Histories = append(e.Histories, history)
+		e.childOrder = append(e.childOrder, xmlChildHistory)
+	case uuidElement:
+		return d.DecodeElement(&e.UUID, &element)
+	case "IconID":
+		return d.DecodeElement(&e.IconID, &element)
+	case customIconUUIDElement:
+		return d.DecodeElement(&e.CustomIconUUID, &element)
+	case "ForegroundColor":
+		return d.DecodeElement(&e.ForegroundColor, &element)
+	case "BackgroundColor":
+		return d.DecodeElement(&e.BackgroundColor, &element)
+	case "OverrideURL":
+		return d.DecodeElement(&e.OverrideURL, &element)
+	case "QualityCheck":
+		e.QualityCheck = new(w.BoolWrapper)
+		return d.DecodeElement(e.QualityCheck, &element)
+	case "Tags":
+		return d.DecodeElement(&e.Tags, &element)
+	case "PreviousParentGroup":
+		e.PreviousParentGroup = new(UUID)
+		return d.DecodeElement(e.PreviousParentGroup, &element)
+	case "Times":
+		return d.DecodeElement(&e.Times, &element)
+	case "Binary":
+		var binary BinaryReference
+		if err := d.DecodeElement(&binary, &element); err != nil {
+			return err
+		}
+
+		e.Binaries = append(e.Binaries, binary)
+	case "AutoType":
+		return d.DecodeElement(&e.AutoType, &element)
+	case "CustomData":
+		var customData struct {
+			Items []CustomData `xml:"Item"`
+		}
+		if err := d.DecodeElement(&customData, &element); err != nil {
+			return err
+		}
+
+		e.CustomData = append(e.CustomData, customData.Items...)
+	default:
+		// Unknown elements are ignored, as they were by the default decoding
+		return d.Skip()
+	}
+
+	return nil
+}
+
+// kdbx41Field returns the name of the first field of the entry, or of one of
+// its history entries, which can only be represented in KDBX 4.1 files.
+// It returns an empty string if there is none.
+func (e *Entry) kdbx41Field() string {
+	if e.QualityCheck != nil {
+		return fieldEntryQualityCheck
+	}
+
+	if e.PreviousParentGroup != nil {
+		return fieldEntryPreviousParentGroup
+	}
+
+	if field := customDataKdbx41Field(e.CustomData); field != "" {
+		return field
+	}
+
+	for i := range e.Histories {
+		for j := range e.Histories[i].Entries {
+			if field := (&e.Histories[i].Entries[j]).kdbx41Field(); field != "" {
+				return field
+			}
+		}
+	}
+
+	return ""
 }
 
 // Clone creates a copy of an Entry struct including its child entities
 func (e Entry) Clone() Entry {
 	clone := e
 	clone.UUID = NewUUID()
+	if e.QualityCheck != nil {
+		qualityCheck := *e.QualityCheck
+		clone.QualityCheck = &qualityCheck
+	}
+	if e.PreviousParentGroup != nil {
+		previousParentGroup := *e.PreviousParentGroup
+		clone.PreviousParentGroup = &previousParentGroup
+	}
 	clone.Values = make([]ValueData, len(clone.Values))
 	copy(clone.Values, e.Values)
 	clone.Histories = make([]History, len(clone.Histories))
@@ -165,8 +304,39 @@ type AutoTypeAssociation struct {
 
 // CustomData is the structure for plugins custom data
 type CustomData struct {
-	XMLName              xml.Name `xml:"Item"`
-	Key                  string   `xml:"Key"`
-	Value                string   `xml:"Value"`
-	LastModificationTime *string  `xml:"LastModificationTime,omitempty"`
+	XMLName xml.Name `xml:"Item"`
+	Key     string   `xml:"Key"`
+	Value   string   `xml:"Value"`
+
+	// LastModificationTime was added in KDBX 4.1.
+	//
+	// Note that the KDBX XML schema only documents it for the custom data of
+	// the MetaData, while KeePass itself writes it for the custom data of
+	// groups and entries as well. It is therefore supported in all three
+	// places, matching the behaviour of KeePass.
+	LastModificationTime *w.TimeWrapper `xml:"LastModificationTime,omitempty"`
+}
+
+func (cd *CustomData) setKdbxFormatVersion(version formatVersion) {
+	if cd.LastModificationTime != nil {
+		cd.LastModificationTime.Formatted = !isKdbx4(version)
+	}
+}
+
+func setCustomDataKdbxFormatVersion(customData []CustomData, version formatVersion) {
+	for i := range customData {
+		(&customData[i]).setKdbxFormatVersion(version)
+	}
+}
+
+// kdbx41Field returns the name of the first field which can only be
+// represented in KDBX 4.1 files, or an empty string if there is none
+func customDataKdbx41Field(customData []CustomData) string {
+	for i := range customData {
+		if customData[i].LastModificationTime != nil {
+			return fieldCustomDataLastModificationTime
+		}
+	}
+
+	return ""
 }

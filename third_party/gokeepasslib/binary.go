@@ -18,11 +18,18 @@ type Binaries []Binary
 
 // Binary stores a binary found in the metadata header of a database
 type Binary struct {
-	ID               int           `xml:"ID,attr"`         // Index (Manually counted on KDBX v4)
-	MemoryProtection byte          `xml:"-"`               // Memory protection flag (Only KDBX v4)
-	Content          []byte        `xml:",innerxml"`       // Binary content
-	Compressed       w.BoolWrapper `xml:"Compressed,attr"` // Compressed flag (Only KDBX v3.1)
-	isKDBX4          bool          `xml:"-"`
+	ID               int            `xml:"ID,attr"`                  // Index (manual on KDBX v4)
+	MemoryProtection byte           `xml:"-"`                        // Memory protection (KDBX v4)
+	Content          []byte         `xml:",innerxml"`                // Binary content
+	Compressed       w.BoolWrapper  `xml:"Compressed,attr"`          // Compressed flag (KDBX v3.1)
+	Protected        *w.BoolWrapper `xml:"Protected,attr,omitempty"` // Stream cipher flag (KDBX v3.1)
+	isKDBX4          bool           `xml:"-"`
+}
+
+// isStreamProtected reports whether the binary content is encrypted with the
+// inner stream cipher (KDBX v3.1 meta binaries with `Protected="True"`)
+func (b *Binary) isStreamProtected() bool {
+	return b.Protected != nil && b.Protected.Bool
 }
 
 // BinaryReference stores a reference to a binary which appears in the xml of an entry
@@ -80,10 +87,7 @@ func (bs *Binaries) Add(c []byte, options ...BinaryOption) *Binary {
 		option(&binary)
 	}
 
-	// KDBX 3 stores binaries as Base64-encoded (and often gzip-compressed)
-	// content, so comparing Content to the plaintext input can return an
-	// unrelated attachment. Keep the raw comparison for KDBX 4, whose binary
-	// content is stored directly. KDBX 3 additions intentionally skip deduping.
+	// KDBX3 stores encoded content, so it cannot be compared with plaintext.
 	if binary.isKDBX4 {
 		for i := range *bs {
 			if bytes.Equal((*bs)[i].Content, c) {
@@ -104,17 +108,27 @@ func (bs *Binaries) Add(c []byte, options ...BinaryOption) *Binary {
 
 // GetContentBytes returns a bytes slice containing content of a binary
 func (b Binary) GetContentBytes() ([]byte, error) {
-	// Check for base64 content (KDBX 3.1), if it fail try with KDBX 4
-	decoded := make([]byte, base64.StdEncoding.DecodedLen(len(b.Content)))
-	n, err := base64.StdEncoding.Decode(decoded, b.Content)
-	if err != nil {
-		// KDBX 4 doesn't encode it
-		decoded = b.Content[:]
+	var decoded []byte
+	if b.isKDBX4 {
+		// KDBX 4 stores binaries unencoded. Content which happens to be valid
+		// base64 must not be decoded.
+		decoded = b.Content
 	} else {
-		decoded = decoded[:n]
+		// KDBX 3.1 stores binaries base64 encoded, the raw content is used if
+		// it is not valid base64
+		decoded = make([]byte, base64.StdEncoding.DecodedLen(len(b.Content)))
+		n, err := base64.StdEncoding.Decode(decoded, b.Content)
+		if err != nil {
+			decoded = b.Content
+		} else {
+			decoded = decoded[:n]
+		}
 	}
 
-	if b.Compressed.Bool {
+	// KeePass never compresses the content of a stream protected binary and
+	// ignores the Compressed flag while reading one, so it is ignored here too.
+	// See SubWriteValue and ReadProtectedBinary in the KeePass sources.
+	if b.Compressed.Bool && !b.isStreamProtected() {
 		reader, err := gzip.NewReader(bytes.NewReader(decoded))
 		if err != nil {
 			return nil, err
@@ -157,36 +171,34 @@ func (wc writeCloser) Close() error {
 }
 
 // SetContent encodes and (if Compressed=true) compresses c and sets b's content
+//
+// The content of a stream protected binary is never compressed, matching KeePass
 func (b *Binary) SetContent(c []byte) error {
 	buff := &bytes.Buffer{}
 
-	var writer io.Writer
 	var encoder io.WriteCloser
 
 	if b.isKDBX4 {
-		writer = buff
+		encoder = writeCloser{Writer: buff}
 	} else {
 		encoder = base64.NewEncoder(base64.StdEncoding, buff)
-		writer = encoder
 	}
 
-	if b.Compressed.Bool {
-		compressor := gzip.NewWriter(writer)
-		writer = compressor
-		_, err := compressor.Write(c)
-		if err != nil {
-			return err
-		}
-		if err := compressor.Close(); err != nil {
-			return err
-		}
-	} else {
-		_, err := writer.Write(c)
-		if err != nil {
-			return err
-		}
+	writer := encoder
+	if b.Compressed.Bool && !b.isStreamProtected() {
+		writer = gzip.NewWriter(encoder)
 	}
-	if encoder != nil {
+	_, err := writer.Write(c)
+	if err != nil {
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	// Closing the gzip writer does not close the writer below it. The base64
+	// encoder only writes its last partial block on Close, so it has to be
+	// closed as well, or up to two bytes of the gzip trailer are lost.
+	if writer != encoder {
 		if err := encoder.Close(); err != nil {
 			return err
 		}

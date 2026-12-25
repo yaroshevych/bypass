@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/yaroshevych/bypass/main/install.sh 
 #Same, installing into `~/bin`
 curl -fsSL https://raw.githubusercontent.com/yaroshevych/bypass/main/install.sh | BINDIR="$HOME/bin" bash
 
-# Build and install from source (requires Go 1.24+ and Make)
+# Build and install from source (requires Go 1.26+ and Make)
 make install
 
 #Same, installing into `~/.local/bin`

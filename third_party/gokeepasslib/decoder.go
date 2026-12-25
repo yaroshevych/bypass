@@ -6,8 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
-	"reflect"
 )
 
 var (
@@ -33,13 +33,9 @@ func (d *Decoder) Decode(db *Database) error {
 		return err
 	}
 
-	// Calculate transformed key to decrypt and calculate HMAC
-	transformedKey, err := db.getTransformedKey()
-	if err != nil {
-		return err
-	}
-
-	// Read hashes and validate them (Kdbx v4)
+	// Read hashes and validate the header hash (Kdbx v4)
+	// The header is validated before calculating the transformed key, so the
+	// key derivation never runs on the parameters of a corrupted header
 	if db.Header.IsKdbx4() {
 		db.Hashes = new(DBHashes)
 		err := db.Hashes.readFrom(d.r)
@@ -52,7 +48,18 @@ func (d *Decoder) Decode(db *Database) error {
 			if err != nil {
 				return err
 			}
+		}
+	}
 
+	// Calculate transformed key to decrypt and calculate HMAC
+	transformedKey, err := db.getTransformedKey()
+	if err != nil {
+		return err
+	}
+
+	// Validate the header HMAC (Kdbx v4)
+	if db.Header.IsKdbx4() {
+		if db.Options.ValidateHashes {
 			hmacKey := buildHmacKey(db, transformedKey)
 			err = db.Header.ValidateHmacSha256(hmacKey, db.Hashes.Hmac)
 			if err != nil {
@@ -88,11 +95,10 @@ func (d *Decoder) Decode(db *Database) error {
 	if err := xmlDecoder.Decode(db.Content); err != nil {
 		return err
 	}
-	// HeaderHash is optional in older KDBX3 files. When present it must match
-	// the exact header bytes read from disk, including unknown ordering.
 	if db.Content.Meta == nil || db.Content.Root == nil {
 		return errDatabaseIntegrityFailed
 	}
+	// HeaderHash is optional in older KDBX3 files; verify it when present.
 	if !db.Header.IsKdbx4() && db.Content.Meta.HeaderHash != "" {
 		hash, err := base64.StdEncoding.DecodeString(db.Content.Meta.HeaderHash)
 		if err != nil || len(hash) != 32 {
@@ -105,6 +111,24 @@ func (d *Decoder) Decode(db *Database) error {
 		}
 	}
 	return nil
+}
+
+// readBytes reads exactly length bytes from r.
+// Unlike allocating length bytes upfront, the result only grows with the data
+// actually read, so a damaged length cannot cause a huge allocation
+func readBytes(r io.Reader, length int64) ([]byte, error) {
+	if length < 0 {
+		return nil, fmt.Errorf("%w: negative length %d", ErrCorruptedDatabase, length)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(r, length))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) != length {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return data, nil
 }
 
 func decodeRawContent(db *Database, content []byte, transformedKey []byte) error {
@@ -129,24 +153,36 @@ func decodeRawContent(db *Database, content []byte, transformedKey []byte) error
 		}
 	}
 
-	// CBC decryption panics on a malformed IV or incomplete block.
-	if bytes.Equal(db.Header.FileHeaders.CipherID, CipherAES) || bytes.Equal(db.Header.FileHeaders.CipherID, CipherTwoFish) {
-		if len(db.Header.FileHeaders.EncryptionIV) != 16 || len(content)%16 != 0 {
-			return errDatabaseIntegrityFailed
-		}
-	}
 	// Decrypt content
 	encrypter, err := db.GetEncrypterManager(transformedKey)
 	if err != nil {
 		return err
 	}
+
+	// Block ciphers in CBC mode panic on an IV which is not a single block
+	// and can only decrypt whole blocks, which a truncated file lacks
+	blockSize := cipherBlockSize(db.Header.FileHeaders.CipherID)
+	if blockSize > 0 && len(db.Header.FileHeaders.EncryptionIV) != blockSize {
+		return fmt.Errorf(
+			"%w: encryption IV of %d bytes does not match the cipher block size",
+			ErrCorruptedDatabase,
+			len(db.Header.FileHeaders.EncryptionIV),
+		)
+	}
+	if blockSize > 0 && len(content)%blockSize != 0 {
+		return fmt.Errorf(
+			"%w: encrypted content of %d bytes is no multiple of the cipher block size",
+			ErrCorruptedDatabase,
+			len(content),
+		)
+	}
 	decryptedContent := encrypter.Decrypt(content)
-	if !db.Header.IsKdbx4() && (bytes.Equal(db.Header.FileHeaders.CipherID, CipherAES) || bytes.Equal(db.Header.FileHeaders.CipherID, CipherTwoFish)) {
+	if !db.Header.IsKdbx4() && blockSize > 0 {
 		if len(decryptedContent) == 0 {
 			return errDatabaseIntegrityFailed
 		}
 		padding := int(decryptedContent[len(decryptedContent)-1])
-		if padding == 0 || padding > 16 || padding > len(decryptedContent) {
+		if padding == 0 || padding > blockSize || padding > len(decryptedContent) {
 			return errDatabaseIntegrityFailed
 		}
 		for _, b := range decryptedContent[len(decryptedContent)-padding:] {
@@ -160,7 +196,7 @@ func decodeRawContent(db *Database, content []byte, transformedKey []byte) error
 	// Check for StreamStartBytes (Kdbx v3.1)
 	if !db.Header.IsKdbx4() {
 		startBytes := db.Header.FileHeaders.StreamStartBytes
-		if len(startBytes) != 32 || len(decryptedContent) < len(startBytes) || !reflect.DeepEqual(decryptedContent[:len(startBytes)], startBytes) {
+		if len(startBytes) != 32 || !bytes.HasPrefix(decryptedContent, startBytes) {
 			return errDatabaseIntegrityFailed
 		}
 
@@ -186,10 +222,10 @@ func decodeRawContent(db *Database, content []byte, transformedKey []byte) error
 		}
 		defer r.Close()
 
-		// KDBX4's decrypted stream may include cipher padding after the gzip member.
-		if db.Header.IsKdbx4() {
-			r.Multistream(false)
-		}
+		// KeePass writes a single gzip stream. The content of a block cipher
+		// is followed by its padding, which must not be read as another stream
+		r.Multistream(false)
+
 		decryptedContent, err = readBounded(r, maxDatabaseContentBytes, "decompressed database content")
 		if err != nil {
 			return err

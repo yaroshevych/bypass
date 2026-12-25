@@ -11,6 +11,7 @@ var (
 	ErrUnavailable         = errors.New("vault backend unavailable")
 	ErrInvalidPath         = errors.New("invalid vault path")
 	ErrUnlock              = errors.New("unable to unlock vault")
+	ErrUnsupportedKDF      = errors.New("vault key derivation is unsupported")
 	ErrCanceled            = errors.New("vault operation canceled")
 	ErrMalformed           = errors.New("malformed vault database")
 	ErrTooLarge            = errors.New("vault data exceeds size limit")

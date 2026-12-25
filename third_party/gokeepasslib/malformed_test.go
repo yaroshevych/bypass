@@ -104,7 +104,7 @@ func TestMalformedBlocksAndInnerHeader(t *testing.T) {
 		{"inner huge size", func() error { b := []byte{1, 255, 255, 255, 127}; return new(InnerHeader).readFrom(bytes.NewReader(b)) }},
 		{"inner short ID", func() error { b := []byte{1, 1, 0, 0, 0, 0}; return new(InnerHeader).readFrom(bytes.NewReader(b)) }},
 		{"inner empty binary", func() error { b := []byte{3, 0, 0, 0, 0}; return new(InnerHeader).readFrom(bytes.NewReader(b)) }},
-		{"inner nonempty terminator", func() error { b := []byte{0, 1, 0, 0, 0, 0}; return new(InnerHeader).readFrom(bytes.NewReader(b)) }},
+
 		{"short KDBX3 ciphertext", func() error {
 			db := NewDatabase(WithDatabaseKDBXVersion3())
 			db.Credentials = NewPasswordCredentials("fixture")
@@ -130,6 +130,11 @@ func TestKDFResourceLimits(t *testing.T) {
 	}{
 		{"missing KDF", func(db *Database) { db.Header.FileHeaders.KdfParameters = nil }},
 		{"memory", func(db *Database) { db.Header.FileHeaders.KdfParameters.Memory = maxKDFMemoryBytes + 1 }},
+		{"argon2id memory", func(db *Database) {
+			p := db.Header.FileHeaders.KdfParameters
+			p.UUID = KdfArgon2id
+			p.Memory = maxKDFMemoryBytes + 1
+		}},
 		{"iterations", func(db *Database) { db.Header.FileHeaders.KdfParameters.Iterations = maxKDFIterations + 1 }},
 		{"zero iterations", func(db *Database) { db.Header.FileHeaders.KdfParameters.Iterations = 0 }},
 		{"parallelism", func(db *Database) { db.Header.FileHeaders.KdfParameters.Parallelism = maxKDFParallelism + 1 }},

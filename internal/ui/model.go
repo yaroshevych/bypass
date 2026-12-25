@@ -510,7 +510,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.err = "Could not unlock. Vault file is missing or unreadable; choose another path."
 			}
 			if errors.Is(msg.err, vault.ErrMalformed) {
-				m.err = "Could not unlock. Vault export is unsupported or malformed."
+				m.err = "Could not unlock. Vault data is malformed or exceeds supported limits."
+			}
+			if errors.Is(msg.err, vault.ErrUnsupportedKDF) {
+				m.err = "Could not unlock. Vault key derivation is unsupported."
 			}
 			if errors.Is(msg.err, vault.ErrTooLarge) {
 				m.err = "Could not unlock. Vault export exceeds the 32 MiB safety limit."

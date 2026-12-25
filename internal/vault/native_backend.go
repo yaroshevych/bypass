@@ -302,14 +302,14 @@ func unsupportedXMLFields(raw []byte, kdbx4 bool) []string {
 		"Meta":             {"Generator": true, "SettingsChanged": true, "HeaderHash": true, "DatabaseName": true, "DatabaseNameChanged": true, "DatabaseDescription": true, "DatabaseDescriptionChanged": true, "DefaultUserName": true, "DefaultUserNameChanged": true, "MaintenanceHistoryDays": true, "Color": true, "MasterKeyChanged": true, "MasterKeyChangeRec": true, "MasterKeyChangeForce": true, "MemoryProtection": true, "CustomIcons": true, "RecycleBinEnabled": true, "RecycleBinUUID": true, "RecycleBinChanged": true, "EntryTemplatesGroup": true, "EntryTemplatesGroupChanged": true, "HistoryMaxItems": true, "HistoryMaxSize": true, "LastSelectedGroup": true, "LastTopVisibleGroup": true, "Binaries": true, "CustomData": true},
 		"MemoryProtection": {"ProtectTitle": true, "ProtectUserName": true, "ProtectPassword": true, "ProtectURL": true, "ProtectNotes": true},
 		"CustomIcons":      {"Icon": true},
-		"Icon":             {"UUID": true, "Data": true},
+		"Icon":             {"UUID": true, "Data": true, "Name": true, "LastModificationTime": true},
 		"Binaries":         {"Binary": true},
 		"Binary":           {"Key": true, "Value": true, "ID": true, "Compressed": true},
 		"CustomData":       {"Item": true},
 		"Item":             {"Key": true, "Value": true, "LastModificationTime": true},
 		"Root":             {"Group": true, "DeletedObjects": true},
-		"Group":            {"UUID": true, "Name": true, "Notes": true, "IconID": true, "CustomIconUUID": true, "Times": true, "IsExpanded": true, "DefaultAutoTypeSequence": true, "EnableAutoType": true, "EnableSearching": true, "LastTopVisibleEntry": true, "Entry": true, "Group": true},
-		"Entry":            {"UUID": true, "IconID": true, "CustomIconUUID": true, "ForegroundColor": true, "BackgroundColor": true, "OverrideURL": true, "Tags": true, "Times": true, "String": true, "AutoType": true, "History": true, "Binary": true, "Binaries": true, "CustomData": true},
+		"Group":            {"Tags": true, "CustomData": true, "PreviousParentGroup": true, "UUID": true, "Name": true, "Notes": true, "IconID": true, "CustomIconUUID": true, "Times": true, "IsExpanded": true, "DefaultAutoTypeSequence": true, "EnableAutoType": true, "EnableSearching": true, "LastTopVisibleEntry": true, "Entry": true, "Group": true},
+		"Entry":            {"QualityCheck": true, "PreviousParentGroup": true, "UUID": true, "IconID": true, "CustomIconUUID": true, "ForegroundColor": true, "BackgroundColor": true, "OverrideURL": true, "Tags": true, "Times": true, "String": true, "AutoType": true, "History": true, "Binary": true, "Binaries": true, "CustomData": true},
 		"Times":            {"CreationTime": true, "LastModificationTime": true, "LastAccessTime": true, "ExpiryTime": true, "Expires": true, "UsageCount": true, "LocationChanged": true},
 		"String":           {"Key": true, "Value": true},
 		"AutoType":         {"Enabled": true, "DataTransferObfuscation": true, "DefaultSequence": true, "Association": true},
@@ -572,7 +572,14 @@ func (b *NativeBackend) openWithNativeCredentials(ctx context.Context, path stri
 	defer file.Close()
 	if err := gok.NewDecoder(file).Decode(native); err != nil {
 		scrubNativeDatabase(native)
-		return nil, ErrUnlock
+		switch {
+		case errors.Is(err, gok.ErrUnsupportedKdf):
+			return nil, ErrUnsupportedKDF
+		case errors.Is(err, gok.ErrCorruptedDatabase):
+			return nil, ErrMalformed
+		default:
+			return nil, ErrUnlock
+		}
 	}
 	if err := native.UnlockProtectedEntries(); err != nil {
 		scrubNativeDatabase(native)

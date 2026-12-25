@@ -220,6 +220,15 @@ func TestOpenErrorSanitized(t *testing.T) {
 	}
 }
 
+func TestOpenShowsUnsupportedKDF(t *testing.T) {
+	m := New(Options{InitialPath: "/tmp/test.kdbx"})
+	m.request = 1
+	m.Update(openedMsg{request: 1, err: vault.ErrUnsupportedKDF})
+	if m.err != "Could not unlock. Vault key derivation is unsupported." {
+		t.Fatalf("unexpected error: %q", m.err)
+	}
+}
+
 type testBackend struct{ ctx context.Context }
 
 func (b *testBackend) Open(ctx context.Context, path string, creds vault.Credentials) (*vault.Database, error) {
