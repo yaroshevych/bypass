@@ -330,6 +330,22 @@ func (h *DBHeader) readFrom(r io.Reader) error {
 	if err := binary.Read(tR, binary.LittleEndian, h.Signature); err != nil {
 		return err
 	}
+	if h.Signature.BaseSignature != BaseSignature {
+		return fmt.Errorf("%w: %w", ErrCorruptedDatabase, ErrInvalidSignature{
+			Name: "base signature", Is: h.Signature.BaseSignature, Shouldbe: BaseSignature,
+		})
+	}
+	if h.Signature.SecondarySignature != SecondarySignature {
+		return fmt.Errorf("%w: %w", ErrCorruptedDatabase, ErrInvalidSignature{
+			Name: "secondary signature", Is: h.Signature.SecondarySignature, Shouldbe: SecondarySignature,
+		})
+	}
+	if h.Signature.MajorVersion != 3 && h.Signature.MajorVersion != 4 {
+		return fmt.Errorf("%w: unsupported KDBX version %d.%d", ErrCorruptedDatabase, h.Signature.MajorVersion, h.Signature.MinorVersion)
+	}
+	if h.Signature.MajorVersion == 3 && h.Signature.MinorVersion != 1 {
+		return fmt.Errorf("%w: unsupported KDBX version %d.%d", ErrCorruptedDatabase, h.Signature.MajorVersion, h.Signature.MinorVersion)
+	}
 
 	// Read file headers
 	h.FileHeaders = new(FileHeaders)

@@ -200,6 +200,35 @@ func TestOpenRejectsDuplicateLiveUUIDsWithoutChangingVault(t *testing.T) {
 	}
 }
 
+func TestNativeOpenRejectsInvalidSignature(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "invalid-signature.kdbx")
+	creds := Credentials{Password: []byte("synthetic invalid signature master")}
+	defer creds.Clear()
+	raw, err := gok.NewDatabase(gok.WithDatabaseKDBXVersion4())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.Credentials, err = nativeCredentials(creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.Header.Signature.BaseSignature[0] ^= 0xff
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gok.NewEncoder(file).Encode(raw); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewBackend().Open(context.Background(), path, creds); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("Open error = %v, want malformed vault", err)
+	}
+}
+
 func TestNativeWritesRejectDuplicateLiveUUIDs(t *testing.T) {
 	for _, write := range []struct {
 		name string

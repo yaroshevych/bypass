@@ -7,6 +7,55 @@ import (
 	"testing"
 )
 
+func TestRejectsInvalidSignatureAndVersion(t *testing.T) {
+	tests := []struct {
+		name   string
+		kdbx3  bool
+		mutate func(*DBHeader)
+	}{
+		{"base signature", false, func(header *DBHeader) {
+			header.Signature.BaseSignature[0] ^= 0xff
+		}},
+		{"secondary signature", false, func(header *DBHeader) {
+			header.Signature.SecondarySignature[0] ^= 0xff
+		}},
+		{"unknown major version", false, func(header *DBHeader) {
+			header.Signature.MajorVersion = 9
+			header.Signature.MinorVersion = 9
+		}},
+		{"unsupported KDBX3 minor version", true, func(header *DBHeader) {
+			header.Signature.MajorVersion = 3
+			header.Signature.MinorVersion = 0
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db := mustNewDatabase(WithDatabaseKDBXVersion4())
+			if tc.kdbx3 {
+				db = mustNewDatabase(WithDatabaseKDBXVersion3())
+			}
+			db.Credentials = NewPasswordCredentials("fixture")
+			tc.mutate(db.Header)
+			var encoded bytes.Buffer
+			if err := NewEncoder(&encoded).Encode(db); err != nil {
+				t.Fatal(err)
+			}
+			decoded := mustNewDatabase()
+			decoded.Credentials = NewPasswordCredentials("fixture")
+			err := NewDecoder(bytes.NewReader(encoded.Bytes())).Decode(decoded)
+			if !errors.Is(err, ErrCorruptedDatabase) {
+				t.Fatalf("decode error = %v, want corrupted database", err)
+			}
+			if tc.name == "base signature" || tc.name == "secondary signature" {
+				var invalid ErrInvalidSignature
+				if !errors.As(err, &invalid) {
+					t.Fatalf("decode error = %v, want invalid signature error", err)
+				}
+			}
+		})
+	}
+}
+
 func TestReadFileHeaderCorrupted(t *testing.T) {
 	cases := []struct {
 		title string
