@@ -35,7 +35,7 @@ to open the searchable Command Palette and see available actions and shortcuts.
 | Close Vault | None | Close the current vault and its views. |
 | New Vault… | `n` on welcome screen | Create a vault. Elsewhere, use the command palette. Requires permission to write. |
 | Lock Vault | None | Lock the current vault. Other unlocked vaults remain available. |
-| Reload Vault | `ctrl+r` | Reload the current vault, including changes made outside Bypass. |
+| Reload Vault | `ctrl+r` | For an unlocked native vault, lock it and unlock it again to reload from disk. `ctrl+r` shows that reminder. |
 | Database Info… | None | Show information about the current database. |
 | Change Password… | None | Change the current vault's master password. Requires a writable vault. |
 | Read Only / Enable Writes | `r` | Change the current vault's write mode, subject to startup and external-change restrictions. |
@@ -75,7 +75,9 @@ through `bypass run`. That command retains the secrets it received.
 
 External changes require a reload before writing, even if you choose to keep
 the current view. The external-change dialog requires a decision; Esc cannot
-close it.
+close it. For an unlocked native vault, choosing Reload or pressing `ctrl+r`
+shows a reminder to lock and unlock the vault. Writes remain blocked until you
+reload it.
 
 Each edit requires an encrypted backup. Bypass keeps the five newest
 `bypass-backup-*.kdbx` copies across all vaults. Older versions used unmarked
