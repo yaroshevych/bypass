@@ -140,6 +140,12 @@ in inherited variables unrelated to the files. Overridden references are ignored
 
 There is no automatic `.env` discovery. Specify each file with `--env-file`.
 
+Bypass locates `COMMAND` using the calling environment's `PATH` before it reads
+any env files. A `PATH` in an env file is passed to the launched command, but
+is not used to locate that command. Set `PATH` in the calling environment or
+provide an explicit executable path. The child can use its own `PATH` to locate
+programs it launches.
+
 ### Environment-file format
 
 ```dotenv
@@ -166,8 +172,8 @@ An environment file is optional. An agent can supply a reference directly:
 GITHUB_TOKEN='bypass://GitHub' bypass run -- ./scripts/publish.sh
 ```
 
-Quote references with spaces or shell metacharacters. Use single quotes around
-`${bypass://...}` in shell commands to prevent shell interpretation.
+Use single quotes around `${bypass://...}` in shell commands to prevent shell
+interpretation.
 
 ## Secret references
 
