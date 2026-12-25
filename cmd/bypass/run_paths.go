@@ -23,13 +23,14 @@ const (
 )
 
 type interpreterSpec struct {
-	short                map[byte]optionKind
-	long                 map[string]optionKind
-	plusOptions          bool
-	singleDashLong       bool
-	optionalScript       bool
-	subcommands          map[string]subcommandKind
-	leaveSubcommandAlone bool
+	short          map[byte]optionKind
+	long           map[string]optionKind
+	chdirShort     map[byte]bool
+	chdirLong      map[string]bool
+	plusOptions    bool
+	singleDashLong bool
+	optionalScript bool
+	subcommands    map[string]subcommandKind
 }
 
 type subcommandKind uint8
@@ -151,17 +152,28 @@ func interpreterSpecFor(rawName string) (interpreterSpec, bool) {
 			longOptions(
 				nil,
 				[]string{
-					"require", "import", "loader", "experimental-loader", "conditions", "input-type", "inspect-port",
-					"title", "env-file", "env-file-if-exists", "watch-path", "test-reporter",
-					"test-reporter-destination", "test-name-pattern", "test-skip-pattern", "test-concurrency",
-					"test-timeout", "test-shard", "icu-data-dir", "openssl-config", "redirect-warnings",
-					"trace-event-categories", "trace-event-file-pattern", "diagnostic-dir", "heapsnapshot-signal",
-					"report-dir", "report-directory", "report-filename", "report-signal", "secure-heap",
-					"secure-heap-min", "dns-result-order", "disable-warning", "experimental-default-type",
-					"experimental-policy",
+					"allow-fs-read", "allow-fs-write", "bench-isolation", "bench-name-pattern", "bench-reporter",
+					"bench-reporter-destination", "bench-samples", "bench-warmup", "build-sea", "build-snapshot-config",
+					"conditions", "config-file", "cpu-prof-dir", "cpu-prof-interval", "cpu-prof-name", "debug-port",
+					"diagnostic-dir", "disable-proto", "disable-warning", "dns-result-order", "env-file",
+					"env-file-if-exists", "experimental-config-file", "experimental-default-config-file",
+					"experimental-default-type", "experimental-loader", "experimental-package-map",
+					"experimental-policy", "experimental-sea-config",
+					"experimental-test-isolation", "experimental-test-tag-filter", "heap-prof-dir", "heap-prof-interval",
+					"heap-prof-name", "heapsnapshot-near-heap-limit", "heapsnapshot-signal", "icu-data-dir", "import",
+					"input-type", "inspect-port", "inspect-publish-uid", "loader", "localstorage-file", "max-http-header-size",
+					"max-old-space-size-percentage", "network-family-autoselection-attempt-timeout", "openssl-config",
+					"process-timeout", "redirect-warnings", "report-dir", "report-directory", "report-filename",
+					"report-signal", "require", "secure-heap", "secure-heap-min", "snapshot-blob", "test-concurrency",
+					"test-coverage-branches", "test-coverage-exclude", "test-coverage-functions", "test-coverage-include",
+					"test-coverage-lines", "test-global-setup", "test-isolation", "test-name-pattern", "test-random-seed",
+					"test-reporter", "test-reporter-destination", "test-rerun-failures", "test-shard", "test-skip-pattern",
+					"test-timeout", "title", "tls-cipher-list", "tls-keylog", "trace-event-categories",
+					"trace-event-file-pattern", "trace-require-module", "unhandled-rejections", "use-largepages",
+					"v8-pool-size", "vfs-load", "watch-kill-signal", "watch-path",
 				},
 				nil,
-				[]string{"eval", "print"},
+				[]string{"eval", "print", "run"},
 				[]string{"help", "version"},
 			),
 		)
@@ -175,16 +187,23 @@ func interpreterSpecFor(rawName string) (interpreterSpec, bool) {
 			"",
 			longOptions(
 				[]string{"check", "debug", "disable-gems", "enable-frozen-string-literal", "verbose", "version", "help", "copyright", "enable-frozen-string-literal-debug"},
-				[]string{"require", "include", "directory", "encoding", "external-encoding", "internal-encoding", "parser", "backtrace-limit"},
+				[]string{"require", "include", "directory", "encoding", "external-encoding", "internal-encoding", "parser", "backtrace-limit", "dump", "yjit-call-threshold", "yjit-exec-mem-size", "yjit-trace-exits-sample-rate", "memsize", "timeout"},
 				nil,
 				[]string{"eval"},
 				nil,
 			),
 		)
-		for _, ch := range []byte("rICETKW") {
+		for _, ch := range []byte("rICEF") {
 			short[ch] = optValue
 		}
-		return interpreterSpec{short: short, long: long}, true
+		for _, ch := range []byte("0iKTWx") {
+			short[ch] = optOptionalAttached
+		}
+		return interpreterSpec{
+			short: short, long: long,
+			chdirShort: map[byte]bool{'C': true},
+			chdirLong:  map[string]bool{"directory": true},
+		}, true
 	case hasVersionSuffix(name, "perl"):
 		short, long := optionKinds(
 			"0aCcdDfFgGilMnopPsStTuUvwWxX",
@@ -213,7 +232,7 @@ func interpreterSpecFor(rawName string) (interpreterSpec, bool) {
 			"cdz",
 			"flwF",
 			"rRBE",
-			"ehimv?",
+			"himv?",
 			longOptions(
 				[]string{"syntax-check", "strip", "syntax-highlight", "interactive", "info", "modules"},
 				[]string{"define", "php-ini", "zend-extension", "docroot"},
@@ -269,6 +288,7 @@ func interpreterSpecFor(rawName string) (interpreterSpec, bool) {
 		)
 		return interpreterSpec{
 			short: short, long: long,
+			chdirLong: map[string]bool{"cwd": true},
 			subcommands: map[string]subcommandKind{
 				"run":   subcommandPackageRun,
 				"test":  subcommandStop,
@@ -309,7 +329,7 @@ func interpreterSpecFor(rawName string) (interpreterSpec, bool) {
 		)
 		short['?'] = optStopFlag
 		short['h'] = optStopFlag
-		return interpreterSpec{short: short, long: long, singleDashLong: true}, true
+		return interpreterSpec{short: short, long: long, singleDashLong: true, chdirLong: map[string]bool{"workingdirectory": true}}, true
 	case name == "rscript":
 		short, long := optionKinds(
 			"", "", "", "e", "",
@@ -434,19 +454,23 @@ func statCommandPath(base, path string) (string, bool, error) {
 
 func resolveInterpreter(spec interpreterSpec, command []string, base string) ([]string, error) {
 	args := append([]string(nil), command[1:]...)
+	skipSubcommand := -1
 	if len(spec.subcommands) > 0 && len(args) > 0 {
-		if kind, ok := spec.subcommands[strings.ToLower(args[0])]; ok {
+		if index, kind, ok := findSubcommand(spec, args); ok {
 			if kind == subcommandStop {
 				return command, nil
 			}
 			if kind == subcommandPackageRun {
 				spec.optionalScript = true
 			}
-			args = args[1:]
+			skipSubcommand = index
 		}
 	}
 options:
 	for i := 0; i < len(args); i++ {
+		if i == skipSubcommand {
+			continue
+		}
 		arg := args[i]
 		if arg == "--" {
 			if i+1 < len(args) {
@@ -481,8 +505,19 @@ options:
 			case optStopFlag, optStopValue:
 				break options
 			case optValue:
-				if !hasValue && i+1 < len(args) {
+				if !hasValue {
+					if i+1 >= len(args) {
+						break options
+					}
 					i++
+					value = args[i]
+				}
+				if spec.chdirLong[strings.ToLower(name)] {
+					dir, err := plainCommandPath(base, value)
+					if err != nil {
+						return nil, err
+					}
+					base = dir
 				}
 			case optScript:
 				if !hasValue {
@@ -516,10 +551,11 @@ options:
 			continue
 		}
 		if strings.HasPrefix(arg, "-") || (spec.plusOptions && strings.HasPrefix(arg, "+")) {
-			stop, consumed, err := applyShortOptions(args, i, arg, spec, base)
+			stop, consumed, newBase, err := applyShortOptions(args, i, arg, spec, base)
 			if err != nil {
 				return nil, err
 			}
+			base = newBase
 			if stop {
 				break
 			}
@@ -536,7 +572,54 @@ options:
 	return append([]string{command[0]}, args...), nil
 }
 
-func applyShortOptions(args []string, i int, token string, spec interpreterSpec, base string) (stop bool, consumedNext bool, err error) {
+// findSubcommand locates a Deno/Bun subcommand after leading global options.
+// It returns the token index and kind of the first positional subcommand.
+func findSubcommand(spec interpreterSpec, args []string) (int, subcommandKind, bool) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "-" {
+			return 0, 0, false
+		}
+		if !strings.HasPrefix(arg, "-") {
+			if kind, ok := spec.subcommands[strings.ToLower(arg)]; ok {
+				return i, kind, true
+			}
+			return 0, 0, false
+		}
+		if strings.HasPrefix(arg, "--") {
+			name, _, hasValue := strings.Cut(arg[2:], "=")
+			kind, ok := spec.long[strings.ToLower(name)]
+			if !ok {
+				continue
+			}
+			if kind == optStopFlag || kind == optStopValue {
+				return 0, 0, false
+			}
+			if kind == optValue && !hasValue && i+1 < len(args) {
+				i++
+			}
+			continue
+		}
+		cluster := arg[1:]
+		for j := 0; j < len(cluster); j++ {
+			kind, ok := spec.short[cluster[j]]
+			if !ok || kind == optFlag {
+				continue
+			}
+			if kind == optStopFlag || kind == optStopValue {
+				return 0, 0, false
+			}
+			if kind == optValue && j == len(cluster)-1 && i+1 < len(args) {
+				i++
+			}
+			break
+		}
+	}
+	return 0, 0, false
+}
+
+func applyShortOptions(args []string, i int, token string, spec interpreterSpec, base string) (stop bool, consumedNext bool, newBase string, err error) {
+	newBase = base
 	cluster := token[1:]
 	for j := 0; j < len(cluster); j++ {
 		ch := cluster[j]
@@ -548,50 +631,64 @@ func applyShortOptions(args []string, i int, token string, spec interpreterSpec,
 		case optFlag:
 			continue
 		case optOptionalAttached:
-			return false, false, nil
+			return false, false, newBase, nil
 		case optStopFlag:
-			return true, false, nil
+			return true, false, newBase, nil
 		case optStopValue:
-			return true, false, nil
+			return true, false, newBase, nil
 		case optValue:
 			rest := cluster[j+1:]
 			if rest == "" {
 				if i+1 >= len(args) {
-					return false, false, nil
+					return false, false, newBase, nil
 				}
-				return false, true, nil
+				if spec.chdirShort[ch] {
+					dir, err := plainCommandPath(newBase, args[i+1])
+					if err != nil {
+						return false, false, newBase, err
+					}
+					newBase = dir
+				}
+				return false, true, newBase, nil
 			}
-			return false, false, nil
+			if spec.chdirShort[ch] {
+				dir, err := plainCommandPath(newBase, rest)
+				if err != nil {
+					return false, false, newBase, err
+				}
+				newBase = dir
+			}
+			return false, false, newBase, nil
 		case optScript:
 			rest := cluster[j+1:]
 			if rest == "" {
 				if i+1 >= len(args) {
-					return true, false, nil
+					return true, false, newBase, nil
 				}
 				if err := setScriptArgument(args, i+1, base, spec.optionalScript); err != nil {
-					return false, false, err
+					return false, false, newBase, err
 				}
-				return true, false, nil
+				return true, false, newBase, nil
 			}
 			path, exists, err := statCommandPath(base, rest)
 			if err != nil {
-				return false, false, err
+				return false, false, newBase, err
 			}
 			if exists {
 				plain, err := runpkg.PlainPath(path)
 				if err != nil {
-					return false, false, err
+					return false, false, newBase, err
 				}
 				args[i] = token[:j+2] + plain
 			} else if !spec.optionalScript {
 				if _, err := plainCommandPath(base, rest); err != nil {
-					return false, false, err
+					return false, false, newBase, err
 				}
 			}
-			return true, false, nil
+			return true, false, newBase, nil
 		}
 	}
-	return false, false, nil
+	return false, false, newBase, nil
 }
 
 func resolveWrapper(name string, command []string, base string, depth int) ([]string, bool, error) {
@@ -600,6 +697,15 @@ func resolveWrapper(name string, command []string, base string, depth int) ([]st
 	case "env", "genv":
 		resolved, err := resolveEnv(command, args, base, depth)
 		return resolved, true, err
+	case "busybox", "toybox":
+		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+			return command, true, nil
+		}
+		resolved, err := resolveCommand(args, base, depth+1)
+		if err != nil {
+			return nil, true, err
+		}
+		return append([]string{command[0]}, resolved...), true, nil
 	case "nohup", "gnohup":
 		index, err := optionWrapperCommandIndex(args, wrapperOptionSpec{
 			long:      longOptions([]string{"help", "version"}, nil, nil, nil, nil),
@@ -673,25 +779,8 @@ func resolveWrapper(name string, command []string, base string, depth int) ([]st
 		}
 		return resolveWrapped(command, args, index, base, depth)
 	case "sudo":
-		index, err := optionWrapperCommandIndex(args, wrapperOptionSpec{
-			short: map[byte]optionKind{
-				'u': optValue, 'g': optValue, 'h': optValue, 'p': optValue, 'C': optValue, 'D': optValue,
-				'R': optValue, 'T': optValue, 'U': optValue, 'r': optValue, 't': optValue, 'a': optValue,
-				'A': optFlag, 'b': optFlag, 'E': optFlag, 'e': optFlag, 'H': optFlag, 'i': optFlag,
-				'K': optFlag, 'k': optFlag, 'l': optFlag, 'n': optFlag, 'N': optFlag, 'P': optFlag,
-				'S': optFlag, 's': optFlag, 'V': optFlag, 'v': optFlag,
-			},
-			long: longOptions(
-				[]string{"set-home", "login", "non-interactive", "stdin", "background", "edit", "list", "validate", "version", "help", "reset-timestamp", "remove-timestamp", "shell", "askpass"},
-				[]string{"user", "group", "host", "prompt", "close-from", "chdir", "chroot", "command-timeout", "other-user", "role", "type", "auth-type"},
-				nil, nil, nil,
-			),
-			stopFlags: map[string]bool{"help": true, "version": true},
-		})
-		if err != nil || index < 0 {
-			return command, true, err
-		}
-		return resolveWrapped(command, args, index, base, depth)
+		resolved, err := resolveSudo(command, args, base, depth)
+		return resolved, true, err
 	case "doas":
 		index, err := optionWrapperCommandIndex(args, wrapperOptionSpec{
 			short: map[byte]optionKind{'A': optFlag, 'n': optFlag, 's': optFlag, 'L': optFlag, 'C': optValue, 'u': optValue},
@@ -703,6 +792,107 @@ func resolveWrapper(name string, command []string, base string, depth int) ([]st
 		return resolveWrapped(command, args, index, base, depth)
 	}
 	return nil, false, nil
+}
+
+func sudoOptionSpec() wrapperOptionSpec {
+	return wrapperOptionSpec{
+		short: map[byte]optionKind{
+			'u': optValue, 'g': optValue, 'h': optValue, 'p': optValue, 'C': optValue, 'D': optValue,
+			'R': optValue, 'T': optValue, 'U': optValue, 'r': optValue, 't': optValue, 'a': optValue,
+			'A': optFlag, 'b': optFlag, 'E': optFlag, 'e': optFlag, 'H': optFlag, 'i': optFlag,
+			'K': optFlag, 'k': optFlag, 'l': optFlag, 'n': optFlag, 'N': optFlag, 'P': optFlag,
+			'S': optFlag, 's': optFlag, 'V': optFlag, 'v': optFlag,
+		},
+		long: longOptions(
+			[]string{"set-home", "login", "non-interactive", "stdin", "background", "edit", "list", "validate", "version", "help", "reset-timestamp", "remove-timestamp", "shell", "askpass"},
+			[]string{"user", "group", "host", "prompt", "close-from", "chdir", "chroot", "command-timeout", "other-user", "role", "type", "auth-type"},
+			nil, nil, nil,
+		),
+		stopFlags: map[string]bool{"help": true, "version": true},
+	}
+}
+
+func resolveSudo(command, args []string, base string, depth int) ([]string, error) {
+	spec := sudoOptionSpec()
+	newBase := base
+	i := 0
+	for i < len(args) {
+		arg := args[i]
+		if arg == "--" {
+			i++
+			break
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			break
+		}
+		if strings.HasPrefix(arg, "--") {
+			name, value, hasValue := strings.Cut(arg[2:], "=")
+			name = strings.ToLower(name)
+			if spec.stopFlags[name] {
+				return command, nil
+			}
+			kind := spec.long[name]
+			if kind == optValue {
+				if !hasValue {
+					if i+1 >= len(args) {
+						break
+					}
+					value = args[i+1]
+					i++
+				}
+				if name == "chdir" {
+					dir, err := plainCommandPath(base, value)
+					if err != nil {
+						return nil, err
+					}
+					newBase = dir
+				} else if name == "chroot" {
+					if _, err := plainCommandPath(base, value); err != nil {
+						return nil, err
+					}
+				}
+			}
+			i++
+			continue
+		}
+		cluster := arg[1:]
+		consumed := false
+		for j := 0; j < len(cluster); j++ {
+			kind := spec.short[cluster[j]]
+			if kind != optValue {
+				continue
+			}
+			value := cluster[j+1:]
+			if value == "" {
+				if i+1 >= len(args) {
+					break
+				}
+				value = args[i+1]
+				consumed = true
+			}
+			if cluster[j] == 'D' {
+				dir, err := plainCommandPath(base, value)
+				if err != nil {
+					return nil, err
+				}
+				newBase = dir
+			} else if cluster[j] == 'R' {
+				if _, err := plainCommandPath(base, value); err != nil {
+					return nil, err
+				}
+			}
+			break
+		}
+		i++
+		if consumed {
+			i++
+		}
+	}
+	if i >= len(args) {
+		return command, nil
+	}
+	resolved, _, err := resolveWrapped(command, args, i, newBase, depth)
+	return resolved, err
 }
 
 func resolveWrapped(command, args []string, index int, base string, depth int) ([]string, bool, error) {
@@ -815,6 +1005,9 @@ func niceCommandIndex(args []string) (int, error) {
 }
 
 func resolveEnv(command, args []string, base string, depth int) ([]string, error) {
+	if depth > 16 {
+		return nil, errors.New("run command wrapper nesting is too deep")
+	}
 	newBase := base
 	splitString := ""
 	i := 0
@@ -901,13 +1094,13 @@ func resolveEnv(command, args []string, base string, depth int) ([]string, error
 	if splitString != "" {
 		words, err := splitShellWords(splitString)
 		if err != nil {
-			// Leave parsing to env itself; no direct script path can be
-			// reliably identified through its split-string syntax.
-			return command, nil
+			return nil, fmt.Errorf("cannot parse env split string: %w", err)
 		}
 		inner := append(words, args[i:]...)
 		if len(inner) > 0 {
-			if _, err := resolveCommand(inner, newBase, depth+1); err != nil {
+			// env applies options and assignments from the split string itself.
+			synthetic := append([]string{command[0]}, inner...)
+			if _, err := resolveEnv(synthetic, inner, newBase, depth+1); err != nil {
 				return nil, err
 			}
 		}

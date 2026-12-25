@@ -35,14 +35,19 @@ func TestResolveRunCommandRejectsSymlinkedScripts(t *testing.T) {
 		{"python separate option value", []string{"python3", "-W", "ignore", "-u", link}},
 		{"node flag", []string{"node", "--no-warnings", link}},
 		{"node separate option value", []string{"node", "--require", "./preload.js", link}},
+		{"node optional-looking value option", []string{"node", "--experimental-package-map", "package.json", link}},
 		{"ruby", []string{"ruby", "-I", "lib", link}},
+		{"ruby warning flag", []string{"ruby", "-W", link}},
+		{"ruby field separator", []string{"ruby", "-F", ",", link}},
 		{"perl", []string{"perl", "-I", "lib", link}},
 		{"php", []string{"php", "-d", "memory_limit=1G", link}},
+		{"php extended info", []string{"php", "-e", link}},
 		{"php file option", []string{"php", "-f", link}},
 		{"pwsh file option", []string{"pwsh", "-NoProfile", "-File", link}},
 		{"pwsh execution policy", []string{"pwsh", "-ExecutionPolicy", "Bypass", "-File", link}},
 		{"lua", []string{"lua", "-l", "mod", link}},
 		{"deno run", []string{"deno", "run", "--allow-read", link}},
+		{"deno global option", []string{"deno", "--quiet", "run", link}},
 		{"bun run", []string{"bun", "run", link}},
 		{"env wrapper", []string{"env", "bash", "-e", link}},
 		{"env options", []string{"env", "-u", "HOME", "python3", "-W", "ignore", link}},
@@ -54,9 +59,12 @@ func TestResolveRunCommandRejectsSymlinkedScripts(t *testing.T) {
 		{"setsid wrapper", []string{"setsid", "bash", "-e", link}},
 		{"sudo wrapper", []string{"sudo", "-u", "root", "bash", "-e", link}},
 		{"doas wrapper", []string{"doas", "-u", "root", "bash", "-e", link}},
+		{"busybox shell", []string{"busybox", "sh", "-e", link}},
+		{"busybox wrapper", []string{"busybox", "timeout", "5", "bash", "-e", link}},
 		{"nested wrappers", []string{"timeout", "10", "env", "bash", "-e", link}},
 		{"relative symlink", []string{"bash", "-e", "link.sh"}},
 		{"env split string", []string{"env", "-S", "bash -e '" + link + "'"}},
+		{"env split assignment", []string{"env", "-S", "FOO=bar bash -e '" + link + "'"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -89,10 +97,23 @@ func TestResolveRunCommandRejectsSymlinkedParentAndEnvDirectory(t *testing.T) {
 	if err := os.Symlink(script, linkScript); err != nil {
 		t.Fatal(err)
 	}
+	workDir := filepath.Join(root, "work")
+	if err := os.Mkdir(workDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(script, filepath.Join(workDir, "link.sh")); err != nil {
+		t.Fatal(err)
+	}
 	for name, command := range map[string][]string{
-		"parent symlink": {"bash", "-e", "link/script.sh"},
-		"env chdir":      {"env", "-C", "link", "bash", "script.sh"},
-		"script link":    {"bash", "-e", "link-script.sh"},
+		"parent symlink":   {"bash", "-e", "link/script.sh"},
+		"env chdir":        {"env", "-C", "link", "bash", "script.sh"},
+		"script link":      {"bash", "-e", "link-script.sh"},
+		"ruby chdir":       {"ruby", "-C", "work", "link.sh"},
+		"ruby long chdir":  {"ruby", "--directory", "work", "link.sh"},
+		"sudo short chdir": {"sudo", "-D", "work", "bash", "-e", "link.sh"},
+		"sudo long chdir":  {"sudo", "--chdir=work", "bash", "-e", "link.sh"},
+		"pwsh chdir":       {"pwsh", "-WorkingDirectory", "work", "-File", "link.sh"},
+		"bun cwd":          {"bun", "--cwd", "work", "run", "link.sh"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := resolveRunCommand(command, root); err == nil || !strings.Contains(err.Error(), "symlink") {
@@ -129,6 +150,12 @@ func TestResolveRunCommandNormalizesScriptPaths(t *testing.T) {
 		{"env chdir", []string{"env", "-C", "work", "bash", "-e", "script.sh"}, 5},
 		{"timeout wrapper", []string{"timeout", "-s", "KILL", "10", "bash", "script.sh"}, 5},
 		{"php file option", []string{"php", "-f", "script.sh"}, 2},
+		{"ruby chdir", []string{"ruby", "-C", "work", "script.sh"}, 3},
+		{"ruby long chdir", []string{"ruby", "--directory=work", "script.sh"}, 2},
+		{"pwsh chdir", []string{"pwsh", "-WorkingDirectory", "work", "-File", "script.sh"}, 4},
+		{"bun cwd before run", []string{"bun", "--cwd", "work", "run", "script.sh"}, 4},
+		{"deno run", []string{"deno", "run", "--allow-read", "script.sh"}, 3},
+		{"busybox wrapper", []string{"busybox", "timeout", "5", "bash", "script.sh"}, 4},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,11 +164,20 @@ func TestResolveRunCommandNormalizesScriptPaths(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := script
-			if tc.name == "env chdir" {
+			if strings.Contains(tc.name, "chdir") || strings.Contains(tc.name, "cwd") {
 				want = workScript
+			}
+			if len(resolved) != len(tc.args) {
+				t.Fatalf("resolved command length = %d, want %d: %q", len(resolved), len(tc.args), resolved)
 			}
 			if resolved[tc.want] != want {
 				t.Fatalf("resolved[%d] = %q, want %q (command %q)", tc.want, resolved[tc.want], want, resolved)
+			}
+			if tc.name == "bun cwd before run" && resolved[3] != "run" {
+				t.Fatalf("subcommand was removed: %q", resolved)
+			}
+			if tc.name == "deno run" && resolved[1] != "run" {
+				t.Fatalf("subcommand was removed: %q", resolved)
 			}
 		})
 	}
