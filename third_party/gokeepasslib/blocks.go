@@ -104,40 +104,42 @@ func decomposeContentBlocks4(
 // decomposeContentBlocks31 decodes the content data block by block (Kdbx v3.1)
 // Used to extract data blocks from the entire content
 func decomposeContentBlocks31(r io.Reader) ([]byte, error) {
-	var contentData []byte
-	// Get all the content
 	content, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
 	}
-
-	offset := uint32(0)
-	for {
-		var hash [32]byte
-		var length uint32
-		var data []byte
-
-		// Skipping Index, uint32
-		offset += 4
-
-		copy(hash[:], content[offset:offset+32])
-		offset += 32
-
-		length = binary.LittleEndian.Uint32(content[offset : offset+4])
-		offset += 4
-
-		if length > 0 {
-			data = make([]byte, length)
-			copy(data, content[offset:offset+length])
-			offset += length
-
-			// Add to decoded blocks
-			contentData = append(contentData, data...)
-		} else {
-			break
+	var decoded []byte
+	for index, offset := uint32(0), 0; ; index++ {
+		if len(content)-offset < 40 {
+			return nil, fmt.Errorf("KDBX3 block %d: %w", index, io.ErrUnexpectedEOF)
+		}
+		blockIndex := binary.LittleEndian.Uint32(content[offset : offset+4])
+		hash := content[offset+4 : offset+36]
+		length := binary.LittleEndian.Uint32(content[offset+36 : offset+40])
+		offset += 40
+		if blockIndex != index {
+			return nil, fmt.Errorf("KDBX3 block %d: invalid index %d", index, blockIndex)
+		}
+		if length == 0 {
+			if !bytes.Equal(hash, make([]byte, sha256.Size)) {
+				return nil, fmt.Errorf("KDBX3 block %d: invalid terminator hash", index)
+			}
+			return decoded, nil
+		}
+		if uint64(length) > uint64(len(content)-offset) {
+			return nil, fmt.Errorf("KDBX3 block %d: %w", index, io.ErrUnexpectedEOF)
+		}
+		data := content[offset : offset+int(length)]
+		sum := sha256.Sum256(data)
+		if !bytes.Equal(hash, sum[:]) {
+			return nil, fmt.Errorf("KDBX3 block %d: hash mismatch", index)
+		}
+		decoded = append(decoded, data...)
+		offset += int(length)
+		if index == ^uint32(0) {
+			return nil, errors.New("KDBX3 block index overflow")
 		}
 	}
-	return contentData, nil
 }
 
 // composeContentBlocks4 composes every content block into a HMAC-LENGTH-DATA block scheme (Kdbx v4)

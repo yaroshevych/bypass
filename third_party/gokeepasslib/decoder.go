@@ -3,6 +3,7 @@ package gokeepasslib
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -61,7 +62,7 @@ func (d *Decoder) Decode(db *Database) error {
 	}
 
 	// Decode raw content
-	rawContent, _ := io.ReadAll(d.r)
+	rawContent, err := io.ReadAll(d.r)
 	if err != nil {
 		return err
 	}
@@ -84,7 +85,26 @@ func (d *Decoder) Decode(db *Database) error {
 	// Decode xml
 	initializeHistoryLimits(db.Content)
 	xmlDecoder := xml.NewDecoder(contentReader)
-	return xmlDecoder.Decode(db.Content)
+	if err := xmlDecoder.Decode(db.Content); err != nil {
+		return err
+	}
+	// HeaderHash is optional in older KDBX3 files. When present it must match
+	// the exact header bytes read from disk, including unknown ordering.
+	if !db.Header.IsKdbx4() && db.Content.Meta == nil {
+		return errDatabaseIntegrityFailed
+	}
+	if !db.Header.IsKdbx4() && db.Content.Meta.HeaderHash != "" {
+		hash, err := base64.StdEncoding.DecodeString(db.Content.Meta.HeaderHash)
+		if err != nil || len(hash) != 32 {
+			return errHeaderSHA256MisMatching
+		}
+		var stored [32]byte
+		copy(stored[:], hash)
+		if err := db.Header.ValidateSha256(stored); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func decodeRawContent(db *Database, content []byte, transformedKey []byte) error {
@@ -109,17 +129,38 @@ func decodeRawContent(db *Database, content []byte, transformedKey []byte) error
 		}
 	}
 
+	// CBC decryption panics on a malformed IV or incomplete block.
+	if !db.Header.IsKdbx4() && (bytes.Equal(db.Header.FileHeaders.CipherID, CipherAES) || bytes.Equal(db.Header.FileHeaders.CipherID, CipherTwoFish)) {
+		if len(db.Header.FileHeaders.EncryptionIV) != 16 || len(content)%16 != 0 {
+			return errDatabaseIntegrityFailed
+		}
+	}
 	// Decrypt content
 	encrypter, err := db.GetEncrypterManager(transformedKey)
 	if err != nil {
 		return err
 	}
 	decryptedContent := encrypter.Decrypt(content)
+	if !db.Header.IsKdbx4() && (bytes.Equal(db.Header.FileHeaders.CipherID, CipherAES) || bytes.Equal(db.Header.FileHeaders.CipherID, CipherTwoFish)) {
+		if len(decryptedContent) == 0 {
+			return errDatabaseIntegrityFailed
+		}
+		padding := int(decryptedContent[len(decryptedContent)-1])
+		if padding == 0 || padding > 16 || padding > len(decryptedContent) {
+			return errDatabaseIntegrityFailed
+		}
+		for _, b := range decryptedContent[len(decryptedContent)-padding:] {
+			if int(b) != padding {
+				return errDatabaseIntegrityFailed
+			}
+		}
+		decryptedContent = decryptedContent[:len(decryptedContent)-padding]
+	}
 
 	// Check for StreamStartBytes (Kdbx v3.1)
 	if !db.Header.IsKdbx4() {
 		startBytes := db.Header.FileHeaders.StreamStartBytes
-		if !reflect.DeepEqual(decryptedContent[0:len(startBytes)], startBytes) {
+		if len(startBytes) != 32 || len(decryptedContent) < len(startBytes) || !reflect.DeepEqual(decryptedContent[:len(startBytes)], startBytes) {
 			return errDatabaseIntegrityFailed
 		}
 

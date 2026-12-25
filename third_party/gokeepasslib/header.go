@@ -340,12 +340,18 @@ func (fh *FileHeaders) readFileHeader(id uint8, data []byte) error {
 	case headerIDCipherID:
 		fh.CipherID = data
 	case headerIDCompressionsFlags:
+		if len(data) != 4 {
+			return io.ErrUnexpectedEOF
+		}
 		fh.CompressionFlags = binary.LittleEndian.Uint32(data)
 	case headerIDMasterSeed:
 		fh.MasterSeed = data
 	case headerIDTransformSeed:
 		fh.TransformSeed = data
 	case headerIDTransformRounds:
+		if len(data) != 8 {
+			return io.ErrUnexpectedEOF
+		}
 		fh.TransformRounds = binary.LittleEndian.Uint64(data)
 	case headerIDEncryptionIV:
 		fh.EncryptionIV = data
@@ -354,6 +360,9 @@ func (fh *FileHeaders) readFileHeader(id uint8, data []byte) error {
 	case headerIDStreamStartBytes:
 		fh.StreamStartBytes = data
 	case headerIDInnerRandomStream:
+		if len(data) != 4 {
+			return io.ErrUnexpectedEOF
+		}
 		fh.InnerRandomStreamID = binary.LittleEndian.Uint32(data)
 	case headerIDKdfParameters:
 		fh.KdfParameters = new(KdfParameters)
