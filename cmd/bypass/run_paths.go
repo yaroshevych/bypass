@@ -1092,6 +1092,9 @@ func resolveEnv(command, args []string, base string, depth int) ([]string, error
 		i++
 	}
 	if splitString != "" {
+		if strings.Contains(splitString, "${") {
+			return nil, fmt.Errorf("cannot validate script paths with variable expansion in env split string")
+		}
 		words, err := splitShellWords(splitString)
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse env split string: %w", err)

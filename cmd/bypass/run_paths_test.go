@@ -220,6 +220,22 @@ func TestResolveRunCommandAllowsNonScriptPaths(t *testing.T) {
 	}
 }
 
+func TestResolveRunCommandRejectsDynamicEnvSplitScript(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// env -S expands ${VARNAME}; a file with the literal expansion spelling
+	// must not make an expanded symlinked script path appear validated.
+	if err := os.WriteFile(filepath.Join(root, "${LINK}"), []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, err = resolveRunCommand([]string{"env", "-S", "bash -e '${LINK}'"}, root)
+	if err == nil || !strings.Contains(err.Error(), "env split string") {
+		t.Fatalf("error = %v, want unvalidated env split-string expansion rejection", err)
+	}
+}
+
 func TestSplitShellWords(t *testing.T) {
 	got, err := splitShellWords(`bash -e "script with spaces.sh" 'single arg' escaped\ arg`)
 	if err != nil {
