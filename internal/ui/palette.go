@@ -108,10 +108,10 @@ func (m *Model) commands() []command {
 		closeReason = "No open view"
 	}
 	add("close-view", "Tabs", "Close Tab", "", closeReason, "", func() tea.Cmd {
-		return m.leaveEditor(func() tea.Cmd { m.ws.CloseView(); m.normalize(); m.syncPrivacyState(); return m.clearClipboard() })
+		return m.leaveEditor(m.closeView)
 	})
 	add("close-vault", "File", "Close Vault", "", closeReason, "", func() tea.Cmd {
-		return m.leaveEditor(func() tea.Cmd { m.ws.CloseVault(); m.normalize(); m.syncPrivacyState(); return m.clearClipboard() })
+		return m.leaveEditor(m.closeVault)
 	})
 	add("lock", "Vault", "Lock Vault", "", needVault, "", func() tea.Cmd { return m.leaveEditor(func() tea.Cmd { return m.lockCurrent(false) }) })
 	allReason := ""

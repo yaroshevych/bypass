@@ -719,11 +719,8 @@ func (m *Model) key(k tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	case keyCloseView:
-		m.hideReveal()
-		m.ws.CloseView()
 		m.err = ""
-		m.normalize()
-		return m.clearClipboard()
+		return m.closeView()
 	}
 	tabKey := key
 	if len(tabKey) == 1 && tabKey[0] >= '1' && tabKey[0] <= '9' {

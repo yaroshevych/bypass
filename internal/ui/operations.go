@@ -1321,6 +1321,25 @@ func (m *Model) lockCurrent(all bool) tea.Cmd {
 	return m.clearClipboard()
 }
 func (m *Model) lockSession(id string) {
+	session := m.ws.Sessions[id]
+	var database *vault.Database
+	if session != nil {
+		database = session.Database()
+	}
+	active := m.ws.ActiveSession()
+	m.teardownSessionState(id, database, active != nil && active.ID == id)
+	if m.clipCancel != nil {
+		m.clipCancel()
+		m.clipCancel = nil
+	}
+	m.clipGeneration++
+	if m.ws.LockSession(id) && !m.anyUnlocked() {
+		m.clearAllSessionState()
+	}
+	m.refreshRunPermissionsDialog()
+}
+
+func (m *Model) teardownSessionState(id string, database *vault.Database, wasActive bool) {
 	if m.runs != nil {
 		for secrets, targets := range m.runs.replies {
 			for _, target := range targets {
@@ -1337,7 +1356,7 @@ func (m *Model) lockSession(id string) {
 			}
 		}
 	}
-	if session := m.ws.Sessions[id]; session != nil && m.searchCache != nil && m.searchCache.db == session.Database() {
+	if m.searchCache != nil && m.searchCache.db == database {
 		m.searchCache = nil
 	}
 	if m.detailSession == id {
@@ -1349,11 +1368,6 @@ func (m *Model) lockSession(id string) {
 	if m.extras != nil && m.extras.sessionID == id {
 		m.clearExtras()
 	}
-	if m.clipCancel != nil {
-		m.clipCancel()
-		m.clipCancel = nil
-	}
-	m.clipGeneration++
 	if m.operationSession == id {
 		m.cancelOperation()
 	}
@@ -1366,25 +1380,60 @@ func (m *Model) lockSession(id string) {
 	if m.revealSession == id {
 		m.hideReveal()
 	}
-	if s := m.ws.ActiveSession(); s != nil && s.ID == id {
+	if wasActive {
 		m.searching = false
 		m.query.clear()
 		m.previousQuery = ""
 		m.searchOrigin = nil
 		m.help = false
 	}
-	if m.ws.LockSession(id) && !m.anyUnlocked() {
-		m.cancelPendingOpen()
-		m.clearLifecycle()
-		m.clearExtras()
-		m.cancelOperation()
-		m.syncPrivacyState()
-	}
 	delete(m.changeDismissed, id)
 	delete(m.checking, id)
+}
+
+func (m *Model) clearAllSessionState() {
+	m.cancelPendingOpen()
+	m.clearLifecycle()
+	m.clearExtras()
+	m.cancelOperation()
+	m.syncPrivacyState()
+}
+
+func (m *Model) refreshRunPermissionsDialog() {
 	if m.dialog != nil && m.dialog.kind == "run-permissions" {
 		m.openRunPermissions()
 	}
+}
+
+func (m *Model) closeView() tea.Cmd {
+	return m.closeActiveViews(m.ws.CloseView)
+}
+
+func (m *Model) closeVault() tea.Cmd {
+	return m.closeActiveViews(m.ws.CloseVault)
+}
+
+func (m *Model) closeActiveViews(close func() bool) tea.Cmd {
+	m.hideReveal()
+	id := ""
+	var database *vault.Database
+	if view := m.ws.ActiveView(); view != nil {
+		id = view.SessionID
+		if session := m.ws.Sessions[id]; session != nil {
+			database = session.Database()
+		}
+	}
+	if close() && id != "" {
+		if session := m.ws.Sessions[id]; session == nil || session.Database() == nil {
+			m.teardownSessionState(id, database, true)
+		}
+		if !m.anyUnlocked() {
+			m.clearAllSessionState()
+		}
+		m.refreshRunPermissionsDialog()
+	}
+	m.normalize()
+	return m.clearClipboard()
 }
 
 func (m *Model) onTick(now time.Time) tea.Cmd {
