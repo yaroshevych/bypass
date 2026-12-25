@@ -192,13 +192,11 @@ func composeContentBlocks31(w io.Writer, contentData []byte) {
 	for offset < len(contentData) {
 		var hash [32]byte
 		var length uint32
-		var data []byte
-
-		if len(contentData[offset:]) >= blockSplitRate {
-			data = append(data, contentData[offset:]...)
-		} else {
-			data = append(data, contentData...)
+		end := offset + blockSplitRate
+		if end > len(contentData) {
+			end = len(contentData)
 		}
+		data := contentData[offset:end]
 
 		length = uint32(len(data))
 		hash = sha256.Sum256(data)
@@ -208,7 +206,7 @@ func composeContentBlocks31(w io.Writer, contentData []byte) {
 		binary.Write(w, binary.LittleEndian, length)
 		binary.Write(w, binary.LittleEndian, data)
 		index++
-		offset += blockSplitRate
+		offset = end
 	}
 	binary.Write(w, binary.LittleEndian, index)
 	binary.Write(w, binary.LittleEndian, [32]byte{})

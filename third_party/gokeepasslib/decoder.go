@@ -145,7 +145,12 @@ func decodeRawContent(db *Database, content []byte, transformedKey []byte) error
 		}
 		defer r.Close()
 
-		decryptedContent, _ = io.ReadAll(r)
+		decryptedContent, err = io.ReadAll(r)
+		// KDBX4's decrypted stream can include cipher padding after gzip data.
+		// KDBX3's block framing removes that padding before decompression.
+		if err != nil && !db.Header.IsKdbx4() {
+			return err
+		}
 	}
 
 	db.Content.RawData = decryptedContent
