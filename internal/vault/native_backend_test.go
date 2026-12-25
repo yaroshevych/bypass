@@ -108,20 +108,20 @@ func TestDiscardedCredentialChangeResultPreservesLiveDatabase(t *testing.T) {
 }
 
 func TestNativeModelInheritsGroupSearchSetting(t *testing.T) {
-	db := gok.NewDatabase()
-	root := gok.NewGroup()
+	db := mustNewDatabase()
+	root := mustNewGroup()
 	root.Name = "Root"
 	root.EnableSearching = wrappers.NullableBoolWrapper{}
-	inherited := gok.NewGroup()
+	inherited := mustNewGroup()
 	inherited.Name = "Inherited"
 	inherited.EnableSearching = wrappers.NullableBoolWrapper{}
-	disabled := gok.NewGroup()
+	disabled := mustNewGroup()
 	disabled.Name = "Disabled"
 	disabled.EnableSearching = wrappers.NewNullableBoolWrapper(false)
-	child := gok.NewGroup()
+	child := mustNewGroup()
 	child.Name = "Disabled child"
 	child.EnableSearching = wrappers.NullableBoolWrapper{}
-	enabled := gok.NewGroup()
+	enabled := mustNewGroup()
 	enabled.Name = "Re-enabled"
 	enabled.EnableSearching = wrappers.NewNullableBoolWrapper(true)
 	disabled.Groups = []gok.Group{child, enabled}
@@ -149,7 +149,7 @@ func TestOpenRejectsDuplicateLiveUUIDsWithoutChangingVault(t *testing.T) {
 			root.Entries = append(root.Entries, duplicate)
 		}},
 		{"nested groups", func(root *gok.Group) {
-			duplicate := gok.NewGroup()
+			duplicate := mustNewGroup()
 			duplicate.UUID = root.UUID
 			duplicate.Name = "Nested duplicate"
 			root.Groups = append(root.Groups, duplicate)
@@ -168,8 +168,8 @@ func TestOpenRejectsDuplicateLiveUUIDsWithoutChangingVault(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			path, creds, db, backend := nativeFixture(t)
 			root := &db.native.db.Content.Root.Groups[0]
-			root.Entries = []gok.Entry{gok.NewEntry()}
-			root.Groups = []gok.Group{gok.NewGroup()}
+			root.Entries = []gok.Entry{mustNewEntry()}
+			root.Groups = []gok.Group{mustNewGroup()}
 			tt.mutate(root)
 			file, err := os.Create(path)
 			if err != nil {
@@ -221,7 +221,7 @@ func TestNativeWritesRejectDuplicateLiveUUIDs(t *testing.T) {
 		t.Run(write.name, func(t *testing.T) {
 			path, creds, db, backend := nativeFixture(t)
 			root := &db.native.db.Content.Root.Groups[0]
-			duplicate := gok.NewEntry()
+			duplicate := mustNewEntry()
 			root.Entries = append(root.Entries, duplicate, duplicate)
 			before, err := os.ReadFile(path)
 			if err != nil {
@@ -242,8 +242,8 @@ func TestNativeWritesRejectDuplicateLiveUUIDs(t *testing.T) {
 }
 
 func TestNativeUUIDValidationAllowsHistoryUUIDReuse(t *testing.T) {
-	db := gok.NewDatabase()
-	entry := gok.NewEntry()
+	db := mustNewDatabase()
+	entry := mustNewEntry()
 	db.Content.Root.Groups[0].Entries = []gok.Entry{entry}
 	historyEntry := entry
 	db.Content.Root.Groups[0].Entries[0].Histories = []gok.History{{Entries: []gok.Entry{historyEntry}}}
@@ -651,7 +651,7 @@ func TestNativeBackendMoveEntryPreservesAttachmentAcrossRootGroups(t *testing.T)
 
 	// KeePass permits multiple top-level groups. Add one directly to the fixture
 	// to exercise the native library's binary cleanup during a cross-root move.
-	destination := gok.NewGroup()
+	destination := mustNewGroup()
 	destination.Name = "Second root"
 	destinationID := uuidString(destination.UUID)
 	db.native.db.Content.Root.Groups = append(db.native.db.Content.Root.Groups, destination)

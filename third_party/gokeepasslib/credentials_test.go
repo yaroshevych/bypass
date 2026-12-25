@@ -149,7 +149,7 @@ func TestBuildTransformedKeyCorrupted(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			db := NewDatabase(WithDatabaseKDBXVersion4())
+			db := mustNewDatabase(WithDatabaseKDBXVersion4())
 			db.Credentials = NewPasswordCredentials(examplePassword)
 			db.Header.FileHeaders.KdfParameters = c.kdfParameters
 
@@ -162,7 +162,7 @@ func TestBuildTransformedKeyCorrupted(t *testing.T) {
 }
 
 func TestBuildTransformedKeyKdfs(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion4())
+	db := mustNewDatabase(WithDatabaseKDBXVersion4())
 	db.Credentials = NewPasswordCredentials(examplePassword)
 
 	compositeKey, err := db.Credentials.buildCompositeKey()
@@ -250,7 +250,7 @@ func TestBuildTransformedKeyKdfs(t *testing.T) {
 }
 
 func TestArgon2idEncodeDecode(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion4())
+	db := mustNewDatabase(WithDatabaseKDBXVersion4())
 	db.Credentials = NewPasswordCredentials(examplePassword)
 	db.Header.FileHeaders.KdfParameters.UUID = KdfArgon2id
 	db.Header.FileHeaders.KdfParameters.Memory = 64 * 1024 // Keep the test fast
@@ -264,7 +264,7 @@ func TestArgon2idEncodeDecode(t *testing.T) {
 		t.Fatalf("Failed to encode database: %v", err)
 	}
 
-	decoded := NewDatabase()
+	decoded := mustNewDatabase()
 	decoded.Credentials = NewPasswordCredentials(examplePassword)
 	if err := NewDecoder(bytes.NewReader(buffer.Bytes())).Decode(decoded); err != nil {
 		t.Fatalf("Failed to decode database: %v", err)

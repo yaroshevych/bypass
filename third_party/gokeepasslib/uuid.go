@@ -1,7 +1,6 @@
 package gokeepasslib
 
 import (
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -29,10 +28,12 @@ var ErrInvalidUUIDLength = errors.New("gokeepasslib: length of decoded UUID was 
 type UUID [16]byte
 
 // NewUUID returns a new randomly generated UUID
-func NewUUID() UUID {
+func NewUUID() (UUID, error) {
 	var id UUID
-	rand.Read(id[:])
-	return id
+	if err := fillRandom(id[:]); err != nil {
+		return UUID{}, err
+	}
+	return id, nil
 }
 
 // Compare allowes to check whether two instance of UUID are equal in value.
@@ -82,7 +83,11 @@ func (u *UUID) UnmarshalText(text []byte) error {
 		return err
 	}
 	if length == 0 {
-		*u = NewUUID()
+		id, err := NewUUID()
+		if err != nil {
+			return err
+		}
+		*u = id
 		return nil
 	}
 	if length != 16 {

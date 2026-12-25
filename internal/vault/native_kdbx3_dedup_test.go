@@ -12,7 +12,7 @@ func TestNativeKDBX3AttachmentCollisionRoundTrip(t *testing.T) {
 	_, c, d, b := nativeFixture(t)
 	d.Clear()
 	p := filepath.Join(t.TempDir(), "v3.kdbx")
-	raw := gok.NewDatabase(gok.WithDatabaseKDBXVersion3())
+	raw := mustNewDatabase(gok.WithDatabaseKDBXVersion3())
 	raw.Content.Root.Groups[0].Entries = nil
 	raw.Credentials, _ = nativeCredentials(c)
 	if err := writeNativeFileExclusive(p, raw); err != nil {

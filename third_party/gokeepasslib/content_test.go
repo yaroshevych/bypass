@@ -19,7 +19,7 @@ func TestNewContent(t *testing.T) {
 			title: "without options",
 			expectedDBContent: &DBContent{
 				Meta: NewMetaData(),
-				Root: NewRootData(),
+				Root: mustNewRootData(),
 			},
 		},
 		{
@@ -38,7 +38,7 @@ func TestNewContent(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			content := NewContent(c.options...)
+			content := mustNewContent(c.options...)
 
 			if !bytes.Equal(content.RawData, c.expectedDBContent.RawData) {
 				t.Errorf(
@@ -86,7 +86,7 @@ func TestDBContentSetKdbxFormatVersion(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			content := NewContent(
+			content := mustNewContent(
 				WithDBContentFormattedTime(c.formattedInitValue),
 			)
 

@@ -8,7 +8,7 @@ import (
 )
 
 func historyRetentionFixture(items, size int64) (*gok.Database, *gok.Entry) {
-	db := gok.NewDatabase()
+	db := mustNewDatabase()
 	db.Content.Meta.HistoryMaxItems = items
 	db.Content.Meta.HistoryMaxSize = size
 	entry := &gok.Entry{Histories: []gok.History{{Entries: []gok.Entry{

@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	gok "github.com/tobischo/gokeepasslib/v3"
 )
 
 func TestNativeGroupDeletePreservesSubtreeInRecycleBin(t *testing.T) {
@@ -108,9 +106,9 @@ func TestNativeGroupDeleteHandlesXMLRootSiblingsAndProtectsModelRoot(t *testing.
 	defer db.Clear()
 	backup := filepath.Join(t.TempDir(), "backups")
 	rootGroup := db.native.db.Content.Root.Groups[0]
-	sibling := gok.NewGroup()
+	sibling := mustNewGroup()
 	sibling.Name = "Extra top-level group"
-	later := gok.NewGroup()
+	later := mustNewGroup()
 	later.Name = "Later top-level group"
 	db.native.db.Content.Root.Groups = append(db.native.db.Content.Root.Groups, sibling, later)
 	refreshed, err := nativeModel(db.native)

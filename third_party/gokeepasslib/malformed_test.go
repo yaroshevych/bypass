@@ -106,7 +106,7 @@ func TestMalformedBlocksAndInnerHeader(t *testing.T) {
 		{"inner empty binary", func() error { b := []byte{3, 0, 0, 0, 0}; return new(InnerHeader).readFrom(bytes.NewReader(b)) }},
 
 		{"short KDBX3 ciphertext", func() error {
-			db := NewDatabase(WithDatabaseKDBXVersion3())
+			db := mustNewDatabase(WithDatabaseKDBXVersion3())
 			db.Credentials = NewPasswordCredentials("fixture")
 			key, err := db.getTransformedKey()
 			if err != nil {
@@ -151,7 +151,7 @@ func TestKDFResourceLimits(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := NewDatabase(WithDatabaseKDBXVersion4())
+			db := mustNewDatabase(WithDatabaseKDBXVersion4())
 			db.Credentials = NewPasswordCredentials("fixture")
 			tc.change(db)
 			if _, err := db.getTransformedKey(); err == nil {
@@ -159,7 +159,7 @@ func TestKDFResourceLimits(t *testing.T) {
 			}
 		})
 	}
-	db := NewDatabase(WithDatabaseKDBXVersion3())
+	db := mustNewDatabase(WithDatabaseKDBXVersion3())
 	db.Credentials = NewPasswordCredentials("fixture")
 	db.Header.FileHeaders.TransformRounds = maxAESRounds + 1
 	if _, err := db.getTransformedKey(); err == nil {
@@ -168,7 +168,7 @@ func TestKDFResourceLimits(t *testing.T) {
 }
 
 func TestKDBX4RejectsTruncatedGzip(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion4())
+	db := mustNewDatabase(WithDatabaseKDBXVersion4())
 	db.Credentials = NewPasswordCredentials("fixture")
 	key, err := db.getTransformedKey()
 	if err != nil {

@@ -126,7 +126,7 @@ func TestFormatVersion(t *testing.T) {
 func databaseWithAllElements(t *testing.T, options ...DatabaseOption) *Database {
 	t.Helper()
 
-	db := NewDatabase(options...)
+	db := mustNewDatabase(options...)
 	db.Credentials = NewPasswordCredentials(password)
 
 	formatted := !db.Header.IsKdbx4()
@@ -156,11 +156,11 @@ func databaseWithAllElements(t *testing.T, options ...DatabaseOption) *Database 
 	group.Notes = "Group notes"
 	group.CustomIconUUID = testCustomIconUUID
 
-	subGroup := NewGroup(WithGroupFormattedTime(formatted))
+	subGroup := mustNewGroup(WithGroupFormattedTime(formatted))
 	subGroup.Name = "Subgroup"
 	group.Groups = append(group.Groups, subGroup)
 
-	entry := NewEntry(WithEntryFormattedTime(formatted))
+	entry := mustNewEntry(WithEntryFormattedTime(formatted))
 	entry.Values = append(
 		entry.Values,
 		ValueData{Key: "Title", Value: V{Content: "Entry title"}},
@@ -189,7 +189,7 @@ func databaseWithAllElements(t *testing.T, options ...DatabaseOption) *Database 
 		},
 	}
 
-	historyEntry := entry.Clone()
+	historyEntry := mustCloneEntry(entry)
 	historyEntry.UUID = entry.UUID
 	historyEntry.Histories = nil
 	entry.Histories = []History{{Entries: []Entry{historyEntry}}}
@@ -199,7 +199,7 @@ func databaseWithAllElements(t *testing.T, options ...DatabaseOption) *Database 
 
 	db.Content.Root.DeletedObjects = []DeletedObjectData{
 		{
-			UUID:         NewUUID(),
+			UUID:         mustNewUUID(),
 			DeletionTime: &now,
 		},
 	}
@@ -252,7 +252,7 @@ func TestKDBX41RoundTrip(t *testing.T) {
 		t.Fatalf("Failed to encode database: %s", err)
 	}
 
-	decoded := NewDatabase()
+	decoded := mustNewDatabase()
 	decoded.Credentials = NewPasswordCredentials(password)
 	if err := NewDecoder(&buffer).Decode(decoded); err != nil {
 		t.Fatalf("Failed to decode database: %s", err)
@@ -451,7 +451,7 @@ func TestEnsureRequiredKdbxFormatVersion(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			db := NewDatabase(c.options...)
+			db := mustNewDatabase(c.options...)
 			db.Credentials = NewPasswordCredentials(password)
 
 			if c.modify != nil {
@@ -489,7 +489,7 @@ func TestEnsureRequiredKdbxFormatVersion(t *testing.T) {
 // upgrading the file format version of a database does not change the package
 // level default signatures
 func TestEnsureRequiredKdbxFormatVersionKeepsDefaultSignatures(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion40())
+	db := mustNewDatabase(WithDatabaseKDBXVersion40())
 	db.Content.Root.Groups[0].Tags = testTag
 
 	if err := db.ensureRequiredKdbxFormatVersion(); err != nil {

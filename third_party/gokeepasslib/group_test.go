@@ -64,7 +64,7 @@ func TestNewGroup(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			group := NewGroup(c.options...)
+			group := mustNewGroup(c.options...)
 
 			if group.Name != c.expectedGroup.Name {
 				t.Errorf(
@@ -117,9 +117,9 @@ func TestGroup_Clone(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			group := NewGroup()
+			group := mustNewGroup()
 
-			clone := group.Clone()
+			clone := mustCloneGroup(group)
 
 			if &clone == &group {
 				t.Errorf("clone struct has the same pointer address")
@@ -176,16 +176,16 @@ func TestGroupSetKdbxFormatVersion(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			group := NewGroup(
+			group := mustNewGroup(
 				WithGroupFormattedTime(c.formattedInitValue),
 			)
 
-			entry := NewEntry(
+			entry := mustNewEntry(
 				WithEntryFormattedTime(c.formattedInitValue),
 			)
 			group.Entries = append(group.Entries, entry)
 
-			subGroup := NewGroup(
+			subGroup := mustNewGroup(
 				WithGroupFormattedTime(c.formattedInitValue),
 			)
 			group.Groups = append(group.Groups, subGroup)

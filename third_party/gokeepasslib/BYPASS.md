@@ -22,6 +22,8 @@ Bypass retains these changes on top of upstream:
 - Reject malformed inner-header fields, duplicate or missing KDF parameters,
   and invalid fixed-size values. Accept nonempty inner-header terminators used
   by interoperable KDBX4 files.
+- Propagate random-source failures when generating KDBX headers, inner-header
+  keys, and UUIDs instead of continuing with zeroed cryptographic material.
 
 The KDBX3 header check, binary deduplication, multi-root attachment cleanup,
 history defaults, and malformed inner-header handling are candidates for

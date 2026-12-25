@@ -9,7 +9,7 @@ import (
 )
 
 func TestKDBX3RejectsModifiedHeaderAndBlocks(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion3())
+	db := mustNewDatabase(WithDatabaseKDBXVersion3())
 	db.Credentials = NewPasswordCredentials("test fixture")
 	var output bytes.Buffer
 	if err := NewEncoder(&output).Encode(db); err != nil {
@@ -18,7 +18,7 @@ func TestKDBX3RejectsModifiedHeaderAndBlocks(t *testing.T) {
 	original := output.Bytes()
 	headerLen := len(db.Header.RawData)
 	decode := func(data []byte) error {
-		decoded := NewDatabase()
+		decoded := mustNewDatabase()
 		decoded.Credentials = NewPasswordCredentials("test fixture")
 		return NewDecoder(bytes.NewReader(data)).Decode(decoded)
 	}
@@ -98,7 +98,7 @@ func TestKDBX3BlockIntegrity(t *testing.T) {
 
 func TestDecodePropagatesInputReadError(t *testing.T) {
 	expected := errors.New("input failed")
-	db := NewDatabase(WithDatabaseKDBXVersion3())
+	db := mustNewDatabase(WithDatabaseKDBXVersion3())
 	db.Credentials = NewPasswordCredentials("test fixture")
 	var header bytes.Buffer
 	if err := db.Header.writeTo(&header); err != nil {
@@ -115,13 +115,13 @@ type failingReader struct{ err error }
 func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
 
 func TestKDBX3OptionalHeaderHash(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion3())
+	db := mustNewDatabase(WithDatabaseKDBXVersion3())
 	db.Credentials = NewPasswordCredentials("test fixture")
 	var encoded bytes.Buffer
 	if err := NewEncoder(&encoded).Encode(db); err != nil {
 		t.Fatal(err)
 	}
-	decoded := NewDatabase()
+	decoded := mustNewDatabase()
 	decoded.Credentials = NewPasswordCredentials("test fixture")
 	if err := NewDecoder(bytes.NewReader(encoded.Bytes())).Decode(decoded); err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestKDBX3OptionalHeaderHash(t *testing.T) {
 				t.Fatal(err)
 			}
 			file := append(bytes.Clone(decoded.Header.RawData), content...)
-			target := NewDatabase()
+			target := mustNewDatabase()
 			target.Credentials = NewPasswordCredentials("test fixture")
 			err = NewDecoder(bytes.NewReader(file)).Decode(target)
 			if (err == nil) != tc.accepted {

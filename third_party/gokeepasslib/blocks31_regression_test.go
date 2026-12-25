@@ -74,7 +74,7 @@ func TestDecodeKDBX3RejectsDamagedGzip(t *testing.T) {
 		{"checksum", func(b []byte) []byte { b[len(b)-8] ^= 1; return b }, gzip.ErrChecksum},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := NewDatabase(WithDatabaseKDBXVersion3())
+			db := mustNewDatabase(WithDatabaseKDBXVersion3())
 			db.Credentials = NewPasswordCredentials("fixture")
 			key, err := db.getTransformedKey()
 			if err != nil {

@@ -4,7 +4,41 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+
+	gok "github.com/tobischo/gokeepasslib/v3"
 )
+
+func mustNewDatabase(options ...gok.DatabaseOption) *gok.Database {
+	db, err := gok.NewDatabase(options...)
+	if err != nil {
+		panic(err)
+	}
+	return db
+}
+
+func mustNewGroup(options ...gok.GroupOption) gok.Group {
+	group, err := gok.NewGroup(options...)
+	if err != nil {
+		panic(err)
+	}
+	return group
+}
+
+func mustNewEntry(options ...gok.EntryOption) gok.Entry {
+	entry, err := gok.NewEntry(options...)
+	if err != nil {
+		panic(err)
+	}
+	return entry
+}
+
+func mustNewUUID() gok.UUID {
+	uuid, err := gok.NewUUID()
+	if err != nil {
+		panic(err)
+	}
+	return uuid
+}
 
 func nativeFixture(t *testing.T) (string, Credentials, *Database, *NativeBackend) {
 	t.Helper()

@@ -20,11 +20,17 @@ type RootData struct {
 }
 
 // NewRootData returns a RootData struct with good defaults
-func NewRootData(options ...RootDataOption) *RootData {
+func NewRootData(options ...RootDataOption) (*RootData, error) {
 	root := new(RootData)
-	group := NewGroup()
+	group, err := NewGroup()
+	if err != nil {
+		return nil, err
+	}
 	group.Name = "NewDatabase"
-	entry := NewEntry()
+	entry, err := NewEntry()
+	if err != nil {
+		return nil, err
+	}
 	entry.Values = append(entry.Values, ValueData{Key: "Title", Value: V{Content: "Sample Entry"}})
 	group.Entries = append(group.Entries, entry)
 	root.Groups = append(root.Groups, group)
@@ -33,7 +39,7 @@ func NewRootData(options ...RootDataOption) *RootData {
 		option(root)
 	}
 
-	return root
+	return root, nil
 }
 
 // kdbx41Field returns the name of the first field within the group tree which

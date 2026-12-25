@@ -59,7 +59,7 @@ func TestNewEntry(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			entry := NewEntry(c.options...)
+			entry := mustNewEntry(c.options...)
 
 			// times and uuids are generated at random.
 			// testing them with a clear comparison does not work
@@ -141,9 +141,9 @@ func TestEntry_Clone(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			entry := NewEntry()
+			entry := mustNewEntry()
 
-			clone := entry.Clone()
+			clone := mustCloneEntry(entry)
 
 			if &clone == &entry {
 				t.Errorf("clone struct has the same pointer address")
@@ -200,13 +200,13 @@ func TestEntrySetKdbxFormatVersion(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			entry := NewEntry(
+			entry := mustNewEntry(
 				WithEntryFormattedTime(c.formattedInitValue),
 			)
 
 			history := History{
 				Entries: []Entry{
-					NewEntry(
+					mustNewEntry(
 						WithEntryFormattedTime(c.formattedInitValue),
 					),
 				},
@@ -239,12 +239,12 @@ func TestHistory_Clone(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			entry := NewEntry()
+			entry := mustNewEntry()
 			history := History{
 				Entries: []Entry{entry},
 			}
 
-			clone := history.Clone()
+			clone := mustCloneHistory(history)
 
 			if &clone == &history {
 				t.Errorf("clone struct has the same pointer address")

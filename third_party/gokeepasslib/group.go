@@ -99,9 +99,13 @@ func (g *Group) kdbx41Field() string {
 }
 
 // Clone creates a copy of a Group struct including its child entities
-func (g Group) Clone() Group {
+func (g Group) Clone() (Group, error) {
 	clone := g
-	clone.UUID = NewUUID()
+	uuid, err := NewUUID()
+	if err != nil {
+		return Group{}, err
+	}
+	clone.UUID = uuid
 	if g.PreviousParentGroup != nil {
 		previousParentGroup := *g.PreviousParentGroup
 		clone.PreviousParentGroup = &previousParentGroup
@@ -112,13 +116,19 @@ func (g Group) Clone() Group {
 	}
 	clone.Entries = make([]Entry, len(clone.Entries))
 	for i, entry := range g.Entries {
-		clone.Entries[i] = entry.Clone()
+		clone.Entries[i], err = entry.Clone()
+		if err != nil {
+			return Group{}, err
+		}
 	}
 	clone.Groups = make([]Group, len(clone.Groups))
 	for i, group := range g.Groups {
-		clone.Groups[i] = group.Clone()
+		clone.Groups[i], err = group.Clone()
+		if err != nil {
+			return Group{}, err
+		}
 	}
-	return clone
+	return clone, nil
 }
 
 // UnmarshalXML unmarshals the boolean from d
@@ -211,12 +221,16 @@ func unmarshalGroupToken(g *Group, d *xml.Decoder, element xml.StartElement) err
 }
 
 // NewGroup returns a new group with time data and uuid set
-func NewGroup(options ...GroupOption) Group {
+func NewGroup(options ...GroupOption) (Group, error) {
+	uuid, err := NewUUID()
+	if err != nil {
+		return Group{}, err
+	}
 	group := Group{
 		EnableAutoType:      w.NewNullableBoolWrapper(true),
 		EnableSearching:     w.NewNullableBoolWrapper(true),
 		Times:               NewTimeData(),
-		UUID:                NewUUID(),
+		UUID:                uuid,
 		LastTopVisibleEntry: ZeroUUIDText, // value required by KDBX XML schema. Init as zero UUID.
 	}
 
@@ -224,7 +238,7 @@ func NewGroup(options ...GroupOption) Group {
 		option(&group)
 	}
 
-	return group
+	return group, nil
 }
 
 func (g *Group) setKdbxFormatVersion(version formatVersion) {

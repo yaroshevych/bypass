@@ -12,7 +12,7 @@ import (
 
 // Tests that binaries can set and get content correctly compressed or uncompressed
 func TestBinaryKDBXv31(t *testing.T) {
-	db := NewDatabase()
+	db := mustNewDatabase()
 
 	binary := db.AddBinary([]byte("test"))
 	binary.ID = 4
@@ -55,13 +55,13 @@ func TestBinaryKDBXv31(t *testing.T) {
 }
 
 func TestBinaryKDBXv4(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion4())
+	db := mustNewDatabase(WithDatabaseKDBXVersion4())
 
 	randomData := make([]byte, 1024*1024)
 	rand.Read(randomData)
 	binary := db.AddBinary(randomData)
 
-	entry := NewEntry(WithEntryFormattedTime(!db.Header.IsKdbx4()))
+	entry := mustNewEntry(WithEntryFormattedTime(!db.Header.IsKdbx4()))
 	entry.Binaries = append(entry.Binaries, binary.CreateReference("test"))
 	db.Content.Root.Groups[0].Entries = append(db.Content.Root.Groups[0].Entries, entry)
 
@@ -69,7 +69,7 @@ func TestBinaryKDBXv4(t *testing.T) {
 	var buffer bytes.Buffer
 	encoder := NewEncoder(&buffer)
 	encoder.Encode(db)
-	db = NewDatabase(WithDatabaseKDBXVersion4())
+	db = mustNewDatabase(WithDatabaseKDBXVersion4())
 	decoder := NewDecoder(bytes.NewReader(buffer.Bytes()))
 	decoder.Decode(db)
 	db.UnlockProtectedEntries()
@@ -83,7 +83,7 @@ func TestBinaryKDBXv4(t *testing.T) {
 }
 
 func TestBinaryKDBXv31CleanBinaries(t *testing.T) {
-	db := NewDatabase()
+	db := mustNewDatabase()
 
 	expected := []*Binary{}
 	expectedContent := []string{}
@@ -99,7 +99,7 @@ func TestBinaryKDBXv31CleanBinaries(t *testing.T) {
 		t.Fatalf("Expected %d binary elements, found %d", count, len(db.Content.Meta.Binaries))
 	}
 
-	entry := NewEntry(WithEntryFormattedTime(!db.Header.IsKdbx4()))
+	entry := mustNewEntry(WithEntryFormattedTime(!db.Header.IsKdbx4()))
 	for i := range count {
 		entry.Binaries = append(entry.Binaries, expected[i].CreateReference("test"))
 	}
@@ -137,7 +137,7 @@ func TestBinaryKDBXv31CleanBinaries(t *testing.T) {
 	var buffer bytes.Buffer
 	encoder := NewEncoder(&buffer)
 	encoder.Encode(db)
-	db = NewDatabase()
+	db = mustNewDatabase()
 	decoder := NewDecoder(bytes.NewReader(buffer.Bytes()))
 	decoder.Decode(db)
 	db.UnlockProtectedEntries()
@@ -218,7 +218,7 @@ func TestBinaryBase64LikeContent(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title+" added", func(t *testing.T) {
-			db := NewDatabase(c.options...)
+			db := mustNewDatabase(c.options...)
 
 			result, err := db.AddBinary(content).GetContentBytes()
 			if err != nil {
@@ -230,11 +230,11 @@ func TestBinaryBase64LikeContent(t *testing.T) {
 		})
 
 		t.Run(c.title+" decoded", func(t *testing.T) {
-			db := NewDatabase(c.options...)
+			db := mustNewDatabase(c.options...)
 			db.Credentials = NewPasswordCredentials(examplePassword)
 			binary := db.AddBinary(content)
 
-			entry := NewEntry()
+			entry := mustNewEntry()
 			entry.Binaries = append(entry.Binaries, binary.CreateReference("test"))
 			db.Content.Root.Groups[0].Entries = append(db.Content.Root.Groups[0].Entries, entry)
 
@@ -247,7 +247,7 @@ func TestBinaryBase64LikeContent(t *testing.T) {
 				t.Fatalf("Failed to encode database: %v", err)
 			}
 
-			decoded := NewDatabase(c.options...)
+			decoded := mustNewDatabase(c.options...)
 			decoded.Credentials = NewPasswordCredentials(examplePassword)
 			if err := NewDecoder(bytes.NewReader(buffer.Bytes())).Decode(decoded); err != nil {
 				t.Fatalf("Failed to decode database: %v", err)
@@ -270,7 +270,7 @@ func TestBinaryBase64LikeContent(t *testing.T) {
 }
 
 func TestBinaryKDBXv4CleanBinaries(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion4())
+	db := mustNewDatabase(WithDatabaseKDBXVersion4())
 
 	expected := []*Binary{}
 	count := 5
@@ -283,7 +283,7 @@ func TestBinaryKDBXv4CleanBinaries(t *testing.T) {
 		t.Fatalf("Expected %d binary elements, found %d", count, len(db.Content.InnerHeader.Binaries))
 	}
 
-	entry := NewEntry(WithEntryFormattedTime(!db.Header.IsKdbx4()))
+	entry := mustNewEntry(WithEntryFormattedTime(!db.Header.IsKdbx4()))
 	for i := range count {
 		entry.Binaries = append(entry.Binaries, expected[i].CreateReference("test"))
 	}
@@ -318,7 +318,7 @@ func TestBinaryKDBXv4CleanBinaries(t *testing.T) {
 	var buffer bytes.Buffer
 	encoder := NewEncoder(&buffer)
 	encoder.Encode(db)
-	db = NewDatabase(WithDatabaseKDBXVersion4())
+	db = mustNewDatabase(WithDatabaseKDBXVersion4())
 	decoder := NewDecoder(bytes.NewReader(buffer.Bytes()))
 	decoder.Decode(db)
 	db.UnlockProtectedEntries()

@@ -23,6 +23,7 @@ type Database struct {
 	Header      *DBHeader
 	Hashes      *DBHashes
 	Content     *DBContent
+	initErr     error
 }
 
 // DBOptions stores options for database decoding/encoding
@@ -41,23 +42,54 @@ func WithDatabaseFormattedTime(formatted bool) DatabaseOption {
 // WithDatabaseKDBXVersion3 initializes the database as a KDBX 3.1 file
 func WithDatabaseKDBXVersion3() DatabaseOption {
 	return func(db *Database) {
-		db.Header = NewKDBX3Header()
+		header, err := NewKDBX3Header()
+		if err != nil {
+			if db.initErr == nil {
+				db.initErr = err
+			}
+			return
+		}
+		db.Header = header
 	}
 }
 
 // WithDatabaseKDBXVersion40 initializes the database as a KDBX 4.0 file
 func WithDatabaseKDBXVersion40() DatabaseOption {
 	return func(db *Database) {
-		db.Header = NewKDBX40Header()
-		withDBContentKDBX4InnerHeader(db.Content)
+		header, err := NewKDBX40Header()
+		if err != nil {
+			if db.initErr == nil {
+				db.initErr = err
+			}
+			return
+		}
+		if err := withDBContentKDBX4InnerHeader(db.Content); err != nil {
+			if db.initErr == nil {
+				db.initErr = err
+			}
+			return
+		}
+		db.Header = header
 	}
 }
 
 // WithDatabaseKDBXVersion41 initializes the database as a KDBX 4.1 file
 func WithDatabaseKDBXVersion41() DatabaseOption {
 	return func(db *Database) {
-		db.Header = NewKDBX41Header()
-		withDBContentKDBX4InnerHeader(db.Content)
+		header, err := NewKDBX41Header()
+		if err != nil {
+			if db.initErr == nil {
+				db.initErr = err
+			}
+			return
+		}
+		if err := withDBContentKDBX4InnerHeader(db.Content); err != nil {
+			if db.initErr == nil {
+				db.initErr = err
+			}
+			return
+		}
+		db.Header = header
 	}
 }
 
@@ -70,26 +102,37 @@ func WithDatabaseKDBXVersion4() DatabaseOption {
 
 // NewDatabase creates a new database with some sensable default settings in KDBX version 3.1.
 // To create a database with no settings pre-set, use gokeepasslib.Database{}
-func NewDatabase(options ...DatabaseOption) *Database {
+func NewDatabase(options ...DatabaseOption) (*Database, error) {
+	content, err := NewContent()
+	if err != nil {
+		return nil, err
+	}
 	db := &Database{
 		Options:     NewOptions(),
 		Credentials: new(DBCredentials),
-		Content:     NewContent(),
+		Content:     content,
 	}
 
 	for _, option := range options {
 		option(db)
 	}
+	if db.initErr != nil {
+		return nil, db.initErr
+	}
 
 	if db.Header == nil {
-		db.Header = NewHeader()
+		header, err := NewHeader()
+		if err != nil {
+			return nil, err
+		}
+		db.Header = header
 	}
 
 	if db.Hashes == nil {
 		db.Hashes = NewHashes(db.Header)
 	}
 
-	return db
+	return db, nil
 }
 
 // NewOptions creates new options with default values

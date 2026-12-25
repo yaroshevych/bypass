@@ -40,7 +40,7 @@ func TestNewDatabase(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			database := NewDatabase(c.options...)
+			database := mustNewDatabase(c.options...)
 
 			if database.Options.ValidateHashes != c.expectedDatabase.Options.ValidateHashes {
 				t.Errorf(
@@ -152,7 +152,7 @@ func ExampleNewDatabase_kdbxv3() {
 	buf := bytes.NewBuffer([]byte{})
 
 	// create the new database
-	db := NewDatabase(
+	db := mustNewDatabase(
 		WithDatabaseKDBXVersion3(),
 	)
 	db.Content.Meta.DatabaseName = "KDBX4"
@@ -174,7 +174,7 @@ func ExampleNewDatabase_kdbxv4() {
 	buf := bytes.NewBuffer([]byte{})
 
 	// create the new database
-	db := NewDatabase(
+	db := mustNewDatabase(
 		WithDatabaseKDBXVersion4(),
 	)
 	db.Content.Meta.DatabaseName = "KDBX4"

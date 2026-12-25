@@ -44,16 +44,20 @@ type Entry struct {
 }
 
 // NewEntry return a new entry with time data and uuid set
-func NewEntry(options ...EntryOption) Entry {
+func NewEntry(options ...EntryOption) (Entry, error) {
 	entry := Entry{}
 	entry.Times = NewTimeData()
-	entry.UUID = NewUUID()
+	uuid, err := NewUUID()
+	if err != nil {
+		return Entry{}, err
+	}
+	entry.UUID = uuid
 
 	for _, option := range options {
 		option(&entry)
 	}
 
-	return entry
+	return entry, nil
 }
 
 func (e *Entry) setKdbxFormatVersion(version formatVersion) {
@@ -184,9 +188,13 @@ func (e *Entry) kdbx41Field() string {
 }
 
 // Clone creates a copy of an Entry struct including its child entities
-func (e Entry) Clone() Entry {
+func (e Entry) Clone() (Entry, error) {
 	clone := e
-	clone.UUID = NewUUID()
+	uuid, err := NewUUID()
+	if err != nil {
+		return Entry{}, err
+	}
+	clone.UUID = uuid
 	if e.QualityCheck != nil {
 		qualityCheck := *e.QualityCheck
 		clone.QualityCheck = &qualityCheck
@@ -199,13 +207,16 @@ func (e Entry) Clone() Entry {
 	copy(clone.Values, e.Values)
 	clone.Histories = make([]History, len(clone.Histories))
 	for i, history := range e.Histories {
-		clone.Histories[i] = history.Clone()
+		clone.Histories[i], err = history.Clone()
+		if err != nil {
+			return Entry{}, err
+		}
 	}
 	clone.Binaries = make([]BinaryReference, len(clone.Binaries))
 	copy(clone.Binaries, e.Binaries)
 	clone.CustomData = make([]CustomData, len(clone.CustomData))
 	copy(clone.CustomData, e.CustomData)
-	return clone
+	return clone, nil
 }
 
 // Get returns the value in e corresponding with key k, or an empty string otherwise
@@ -265,15 +276,19 @@ func (h *History) setKdbxFormatVersion(version formatVersion) {
 }
 
 // Clone creates a copy of a History struct including its child entities
-func (h History) Clone() History {
+func (h History) Clone() (History, error) {
 	clone := h
 
 	clone.Entries = make([]Entry, len(h.Entries))
 	for i, entry := range h.Entries {
-		clone.Entries[i] = entry.Clone()
+		var err error
+		clone.Entries[i], err = entry.Clone()
+		if err != nil {
+			return History{}, err
+		}
 	}
 
-	return clone
+	return clone, nil
 }
 
 // ValueData is a structure containing key value pairs of information stored in an entry

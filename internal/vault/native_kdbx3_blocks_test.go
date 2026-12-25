@@ -15,7 +15,7 @@ func TestNativeKDBX3LargeAttachmentRoundTrip(t *testing.T) {
 	_, creds, original, backend := nativeFixture(t)
 	original.Clear()
 	path := filepath.Join(t.TempDir(), "large-v3.kdbx")
-	raw := gok.NewDatabase(gok.WithDatabaseKDBXVersion3())
+	raw := mustNewDatabase(gok.WithDatabaseKDBXVersion3())
 	raw.Content.Root.Groups[0].Entries = nil
 	raw.Credentials, _ = nativeCredentials(creds)
 	if err := writeNativeFileExclusive(path, raw); err != nil {

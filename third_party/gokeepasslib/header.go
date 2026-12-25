@@ -3,7 +3,6 @@ package gokeepasslib
 import (
 	"bytes"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -188,68 +187,87 @@ type VariantDictionaryItem struct {
 }
 
 // NewHeader creates a new Header with good defaults
-func NewHeader() *DBHeader {
+func NewHeader() (*DBHeader, error) {
 	return NewKDBX3Header()
 }
 
 // NewKDBX3Header creates a new Header with good defaults for KDBX3
-func NewKDBX3Header() *DBHeader {
+func NewKDBX3Header() (*DBHeader, error) {
 	signature := DefaultKDBX3Sig
-
+	fileHeaders, err := NewKDBX3FileHeaders()
+	if err != nil {
+		return nil, err
+	}
 	return &DBHeader{
 		Signature:   &signature,
-		FileHeaders: NewKDBX3FileHeaders(),
-	}
+		FileHeaders: fileHeaders,
+	}, nil
 }
 
 // NewKDBX40Header creates a new Header with good defaults for KDBX 4.0
-func NewKDBX40Header() *DBHeader {
+func NewKDBX40Header() (*DBHeader, error) {
 	signature := DefaultKDBX40Sig
-
+	fileHeaders, err := NewKDBX4FileHeaders()
+	if err != nil {
+		return nil, err
+	}
 	return &DBHeader{
 		Signature:   &signature,
-		FileHeaders: NewKDBX4FileHeaders(),
-	}
+		FileHeaders: fileHeaders,
+	}, nil
 }
 
 // NewKDBX41Header creates a new Header with good defaults for KDBX 4.1
-func NewKDBX41Header() *DBHeader {
+func NewKDBX41Header() (*DBHeader, error) {
 	signature := DefaultKDBX41Sig
-
+	fileHeaders, err := NewKDBX4FileHeaders()
+	if err != nil {
+		return nil, err
+	}
 	return &DBHeader{
 		Signature:   &signature,
-		FileHeaders: NewKDBX4FileHeaders(),
-	}
+		FileHeaders: fileHeaders,
+	}, nil
 }
 
 // NewKDBX4Header creates a new Header with good defaults for KDBX 4.0
 //
 // Deprecated: use NewKDBX40Header instead
-func NewKDBX4Header() *DBHeader {
+func NewKDBX4Header() (*DBHeader, error) {
 	return NewKDBX40Header()
 }
 
 // NewFileHeaders creates a new FileHeaders with good defaults
-func NewFileHeaders() *FileHeaders {
+func NewFileHeaders() (*FileHeaders, error) {
 	return NewKDBX3FileHeaders()
 }
 
 // NewKDBX3FileHeaders creates a new FileHeaders with good defaults for KDBX3
-func NewKDBX3FileHeaders() *FileHeaders {
+func NewKDBX3FileHeaders() (*FileHeaders, error) {
 	masterSeed := make([]byte, 32)
-	rand.Read(masterSeed)
+	if err := fillRandom(masterSeed); err != nil {
+		return nil, err
+	}
 
 	transformSeed := make([]byte, 32)
-	rand.Read(transformSeed)
+	if err := fillRandom(transformSeed); err != nil {
+		return nil, err
+	}
 
 	encryptionIV := make([]byte, 16)
-	rand.Read(encryptionIV)
+	if err := fillRandom(encryptionIV); err != nil {
+		return nil, err
+	}
 
 	protectedStreamKey := make([]byte, 32)
-	rand.Read(protectedStreamKey)
+	if err := fillRandom(protectedStreamKey); err != nil {
+		return nil, err
+	}
 
 	streamStartBytes := make([]byte, 32)
-	rand.Read(streamStartBytes)
+	if err := fillRandom(streamStartBytes); err != nil {
+		return nil, err
+	}
 
 	return &FileHeaders{
 		CipherID:            CipherAES,
@@ -261,22 +279,28 @@ func NewKDBX3FileHeaders() *FileHeaders {
 		ProtectedStreamKey:  protectedStreamKey,
 		StreamStartBytes:    streamStartBytes,
 		InnerRandomStreamID: SalsaStreamID,
-	}
+	}, nil
 }
 
 // NewKDBX4FileHeaders creates a new FileHeaders with good defaults for KDBX 4
 //
 // The file headers depend on the major version only, so they are the same for
 // KDBX 4.0 and KDBX 4.1, which differ in the XML content of the database
-func NewKDBX4FileHeaders() *FileHeaders {
+func NewKDBX4FileHeaders() (*FileHeaders, error) {
 	masterSeed := make([]byte, 32)
-	rand.Read(masterSeed)
+	if err := fillRandom(masterSeed); err != nil {
+		return nil, err
+	}
 
 	encryptionIV := make([]byte, 12)
-	rand.Read(encryptionIV)
+	if err := fillRandom(encryptionIV); err != nil {
+		return nil, err
+	}
 
 	var salt [32]byte
-	rand.Read(salt[:])
+	if err := fillRandom(salt[:]); err != nil {
+		return nil, err
+	}
 
 	return &FileHeaders{
 		CipherID:         CipherChaCha20,
@@ -292,7 +316,7 @@ func NewKDBX4FileHeaders() *FileHeaders {
 			Iterations:  defaultIterations,
 			Version:     defaultVersion,
 		},
-	}
+	}, nil
 }
 
 // readFrom reads the header from an io.Reader

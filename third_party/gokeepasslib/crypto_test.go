@@ -145,16 +145,16 @@ func TestUnlockProtectedGroupDocumentOrder(t *testing.T) {
 					protectedEntryXML("A", p[1]) + "</Group>"
 			},
 			modify: func(g *Group, p []string) {
-				entry := NewEntry()
+				entry := mustNewEntry()
 				entry.Values = []ValueData{
 					{Key: "Title", Value: V{Content: "C"}},
 					{Key: "Password", Value: V{Content: p[2], Protected: w.NewBoolWrapper(true)}},
 				}
 				g.Entries = append(g.Entries, entry)
 
-				group := NewGroup()
+				group := mustNewGroup()
 				group.Name = "H"
-				entry = entry.Clone()
+				entry = mustCloneEntry(entry)
 				entry.Values[0].Value.Content = "D"
 				entry.Values[1].Value.Content = p[3]
 				group.Entries = []Entry{entry}

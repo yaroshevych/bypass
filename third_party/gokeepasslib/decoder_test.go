@@ -9,7 +9,7 @@ import (
 )
 
 func TestDecodeRawContentTruncatedGzip(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion3())
+	db := mustNewDatabase(WithDatabaseKDBXVersion3())
 	db.Credentials = NewPasswordCredentials(examplePassword)
 
 	transformedKey, err := db.getTransformedKey()
@@ -90,7 +90,7 @@ func TestReadBytes(t *testing.T) {
 }
 
 func TestDecodeRawContentInvalidEncryptionIV(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion3())
+	db := mustNewDatabase(WithDatabaseKDBXVersion3())
 	db.Credentials = NewPasswordCredentials(examplePassword)
 
 	transformedKey, err := db.getTransformedKey()

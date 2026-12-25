@@ -19,19 +19,19 @@ func TestNativeKDBX41FixturePreservesMetadata(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fixture.kdbx")
 	creds := Credentials{Password: []byte("synthetic 4.1 fixture")}
 	defer creds.Clear()
-	raw := gok.NewDatabase(gok.WithDatabaseKDBXVersion41())
+	raw := mustNewDatabase(gok.WithDatabaseKDBXVersion41())
 	raw.Credentials, _ = nativeCredentials(creds)
 	stamp := wrappers.Now()
-	raw.Content.Meta.CustomIcons = []gok.CustomIcon{{UUID: gok.NewUUID(), Name: "Named custom icon", Data: "AQ==", LastModificationTime: &stamp}}
+	raw.Content.Meta.CustomIcons = []gok.CustomIcon{{UUID: mustNewUUID(), Name: "Named custom icon", Data: "AQ==", LastModificationTime: &stamp}}
 	raw.Content.Meta.CustomData = []gok.CustomData{{Key: "meta", Value: "value", LastModificationTime: &stamp}}
 	group := &raw.Content.Root.Groups[0]
 	group.Tags = "roottag1;roottag2"
 	group.CustomData = []gok.CustomData{{Key: "group", Value: "group custom data"}}
-	sub := gok.NewGroup()
+	sub := mustNewGroup()
 	sub.Tags = "subgrouptag"
 	parentUUID := group.UUID
 	sub.PreviousParentGroup = &parentUUID
-	entry := gok.NewEntry()
+	entry := mustNewEntry()
 	setNativeValue(&entry, "Title", "Original", false)
 	setNativeValue(&entry, "Password", "synthetic-entry-secret", true)
 	entryUUID := uuidString(entry.UUID)
@@ -143,7 +143,7 @@ func TestNativeOpensArgon2ID(t *testing.T) {
 	_, creds, original, backend := nativeFixture(t)
 	original.Clear()
 	path := filepath.Join(t.TempDir(), "argon2id.kdbx")
-	raw := gok.NewDatabase(gok.WithDatabaseKDBXVersion41())
+	raw := mustNewDatabase(gok.WithDatabaseKDBXVersion41())
 	raw.Credentials, _ = nativeCredentials(creds)
 	raw.Header.FileHeaders.KdfParameters.UUID = gok.KdfArgon2id
 	if err := writeNativeFileExclusive(path, raw); err != nil {

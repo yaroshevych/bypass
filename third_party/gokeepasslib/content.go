@@ -2,7 +2,6 @@ package gokeepasslib
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/binary"
 	"encoding/xml"
 	"errors"
@@ -66,29 +65,36 @@ func WithDBContentFormattedTime(formatted bool) DBContentOption {
 	}
 }
 
-func withDBContentKDBX4InnerHeader(content *DBContent) {
+func withDBContentKDBX4InnerHeader(content *DBContent) error {
 	innerRandomStreamKey := make([]byte, innerRandomStreamKeyLength)
-	rand.Read(innerRandomStreamKey)
+	if err := fillRandom(innerRandomStreamKey); err != nil {
+		return err
+	}
 
 	content.InnerHeader = &InnerHeader{
 		InnerRandomStreamID:  ChaChaStreamID,
 		InnerRandomStreamKey: innerRandomStreamKey,
 	}
+	return nil
 }
 
 // NewContent creates a new database content with some good defaults
-func NewContent(options ...DBContentOption) *DBContent {
+func NewContent(options ...DBContentOption) (*DBContent, error) {
 	// Not necessary create InnerHeader because this will be a KDBX v3.1
+	root, err := NewRootData()
+	if err != nil {
+		return nil, err
+	}
 	content := &DBContent{
 		Meta: NewMetaData(),
-		Root: NewRootData(),
+		Root: root,
 	}
 
 	for _, option := range options {
 		option(content)
 	}
 
-	return content
+	return content, nil
 }
 
 // readFrom reads the InnerHeader from an io.Reader

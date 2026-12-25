@@ -105,7 +105,7 @@ func TestProtectedBinaryInvalidContent(t *testing.T) {
 	protected := w.NewBoolWrapper(true)
 
 	newDatabase := func() *Database {
-		db := NewDatabase()
+		db := mustNewDatabase()
 		db.Credentials = NewPasswordCredentials(password)
 		db.Content.Meta.Binaries = Binaries{
 			{
@@ -135,7 +135,7 @@ func TestProtectedBinaryInvalidContent(t *testing.T) {
 // are not stream protected are written without a Protected attribute
 
 func TestProtectedKDBX3BinaryAndPasswordRoundTrip(t *testing.T) {
-	db := NewDatabase(WithDatabaseKDBXVersion3())
+	db := mustNewDatabase(WithDatabaseKDBXVersion3())
 	db.Credentials = NewPasswordCredentials("fixture")
 	protected := w.NewBoolWrapper(true)
 	binary := Binary{ID: 0, Protected: &protected, Compressed: w.NewBoolWrapper(false)}
@@ -144,7 +144,7 @@ func TestProtectedKDBX3BinaryAndPasswordRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Content.Meta.Binaries = Binaries{binary}
-	entry := NewEntry()
+	entry := mustNewEntry()
 	entry.Values = append(entry.Values, ValueData{Key: "Password", Value: V{Content: "synthetic protected password", Protected: protected}})
 	entry.Binaries = []BinaryReference{binary.CreateReference("file")}
 	db.Content.Root.Groups[0].Entries = []Entry{entry}
@@ -155,7 +155,7 @@ func TestProtectedKDBX3BinaryAndPasswordRoundTrip(t *testing.T) {
 	if err := NewEncoder(&file).Encode(db); err != nil {
 		t.Fatal(err)
 	}
-	reopened := NewDatabase()
+	reopened := mustNewDatabase()
 	reopened.Credentials = NewPasswordCredentials("fixture")
 	if err := NewDecoder(bytes.NewReader(file.Bytes())).Decode(reopened); err != nil {
 		t.Fatal(err)

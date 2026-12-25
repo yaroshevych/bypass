@@ -43,7 +43,7 @@ func TestNewRootData(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			rootData := NewRootData(c.options...)
+			rootData := mustNewRootData(c.options...)
 
 			if rootData.Groups[0].Name != c.expectedRootData.Groups[0].Name {
 				t.Errorf(
@@ -91,7 +91,7 @@ func TestRootDataSetKdbxFormatVersion(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			rootData := NewRootData(
+			rootData := mustNewRootData(
 				WithRootDataFormattedTime(c.formattedInitValue),
 			)
 			rootData.DeletedObjects = append(

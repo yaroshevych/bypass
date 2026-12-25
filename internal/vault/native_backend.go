@@ -201,7 +201,10 @@ func cloneNativeDatabase(db *gok.Database) (*gok.Database, error) {
 		return nil, ErrWrite
 	}
 	defer zero(encrypted.Bytes())
-	copyDB := gok.NewDatabase()
+	copyDB, err := gok.NewDatabase()
+	if err != nil {
+		return nil, ErrWrite
+	}
 	copyDB.Credentials = &gok.DBCredentials{Passphrase: append([]byte(nil), db.Credentials.Passphrase...), Key: append([]byte(nil), db.Credentials.Key...), Windows: append([]byte(nil), db.Credentials.Windows...)}
 	if err := gok.NewDecoder(bytes.NewReader(encrypted.Bytes())).Decode(copyDB); err != nil {
 		scrubNativeDatabase(copyDB)
@@ -563,7 +566,10 @@ func (b *NativeBackend) Reload(ctx context.Context, db *Database) (*Database, er
 }
 
 func (b *NativeBackend) openWithNativeCredentials(ctx context.Context, path string, creds *gok.DBCredentials) (*Database, error) {
-	native := gok.NewDatabase()
+	native, err := gok.NewDatabase()
+	if err != nil {
+		return nil, ErrUnlock
+	}
 	native.Credentials = creds
 	canonical, err := canonicalPath(path)
 	if err != nil {
@@ -1020,7 +1026,11 @@ func (b *NativeBackend) CreateWithOptions(ctx context.Context, path string, cred
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, ErrInvalidPath
 	}
-	db := gok.NewDatabase(gok.WithDatabaseKDBXVersion4())
+	db, err := gok.NewDatabase(gok.WithDatabaseKDBXVersion4())
+	if err != nil {
+		return nil, ErrWrite
+	}
+	defer scrubNativeDatabase(db)
 	if options.DecryptionTimeMS > 0 && db.Header.FileHeaders.KdfParameters != nil {
 		iterations := uint64(options.DecryptionTimeMS) * defaultArgon2Iterations / uint64(minKDFMillis)
 		if iterations == 0 {
@@ -1032,11 +1042,16 @@ func (b *NativeBackend) CreateWithOptions(ctx context.Context, path string, cred
 	if err != nil {
 		return nil, ErrUnlock
 	}
-	defer scrubNativeDatabase(db)
 	db.Content.Root.Groups = nil
-	root := gok.NewGroup()
+	root, err := gok.NewGroup()
+	if err != nil {
+		return nil, ErrWrite
+	}
 	root.Name = "Passwords"
-	bin := gok.NewGroup()
+	bin, err := gok.NewGroup()
+	if err != nil {
+		return nil, ErrWrite
+	}
 	bin.Name = "Recycle Bin"
 	root.Groups = append(root.Groups, bin)
 	db.Content.Root.Groups = append(db.Content.Root.Groups, root)
@@ -1286,7 +1301,10 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 		if g == nil {
 			return nil, ErrUnsupported
 		}
-		e := gok.NewEntry()
+		e, err := gok.NewEntry()
+		if err != nil {
+			return nil, ErrWrite
+		}
 		fillNativeValues(&e, change.Values)
 		for _, field := range change.CustomFields {
 			setNativeValue(&e, field.Name, field.Value, field.Protected)
@@ -1303,7 +1321,10 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 		if e == nil {
 			return nil, ErrUnsupported
 		}
-		snapshot := e.Clone()
+		snapshot, err := e.Clone()
+		if err != nil {
+			return nil, ErrWrite
+		}
 		snapshot.UUID = e.UUID
 		snapshot.Histories = nil
 		if len(e.Histories) == 0 {
@@ -1400,7 +1421,10 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 		if g == nil {
 			return nil, ErrUnsupported
 		}
-		child := gok.NewGroup()
+		child, err := gok.NewGroup()
+		if err != nil {
+			return nil, ErrWrite
+		}
 		child.Name = change.NewName
 		g.Groups = append(g.Groups, child)
 	case RenameGroup:
