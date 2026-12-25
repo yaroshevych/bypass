@@ -340,10 +340,10 @@ func (h *DBHeader) readFrom(r io.Reader) error {
 			Name: "secondary signature", Is: h.Signature.SecondarySignature, Shouldbe: SecondarySignature,
 		})
 	}
-	if h.Signature.MajorVersion != 3 && h.Signature.MajorVersion != 4 {
-		return fmt.Errorf("%w: unsupported KDBX version %d.%d", ErrCorruptedDatabase, h.Signature.MajorVersion, h.Signature.MinorVersion)
-	}
-	if h.Signature.MajorVersion == 3 && h.Signature.MinorVersion != 1 {
+	switch {
+	case h.Signature.MajorVersion == 3 && h.Signature.MinorVersion == 1:
+	case h.Signature.MajorVersion == 4 && h.Signature.MinorVersion <= 1:
+	default:
 		return fmt.Errorf("%w: unsupported KDBX version %d.%d", ErrCorruptedDatabase, h.Signature.MajorVersion, h.Signature.MinorVersion)
 	}
 

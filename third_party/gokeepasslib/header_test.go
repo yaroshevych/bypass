@@ -23,9 +23,17 @@ func TestRejectsInvalidSignatureAndVersion(t *testing.T) {
 			header.Signature.MajorVersion = 9
 			header.Signature.MinorVersion = 9
 		}},
+		{"unknown KDBX 5 version", false, func(header *DBHeader) {
+			header.Signature.MajorVersion = 5
+			header.Signature.MinorVersion = 0
+		}},
 		{"unsupported KDBX3 minor version", true, func(header *DBHeader) {
 			header.Signature.MajorVersion = 3
 			header.Signature.MinorVersion = 0
+		}},
+		{"unsupported KDBX4 minor version", false, func(header *DBHeader) {
+			header.Signature.MajorVersion = 4
+			header.Signature.MinorVersion = 2
 		}},
 	}
 	for _, tc := range tests {
