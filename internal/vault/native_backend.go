@@ -1742,6 +1742,8 @@ func (b *NativeBackend) AttachmentSizes(ctx context.Context, db *Database, _ Cre
 		return nil, ErrUnsupported
 	}
 	sizes := make([]int64, len(entry.Binaries))
+	binarySizes := make(map[int]int64)
+	var scanned int64
 	for i, ref := range entry.Binaries {
 		if err := contextError(ctx); err != nil {
 			return nil, err
@@ -1751,9 +1753,19 @@ func (b *NativeBackend) AttachmentSizes(ctx context.Context, db *Database, _ Cre
 		if bin == nil {
 			continue
 		}
-		if size, valid := nativeBinarySize(s.db, bin); valid {
+		if size, cached := binarySizes[bin.ID]; cached {
+			sizes[i] = size
+			continue
+		}
+		size, valid := nativeBinarySize(s.db, bin)
+		if valid {
+			scanned += size
+			if scanned > maxBinarySizeScanBytes {
+				return nil, fmt.Errorf("%w: attachment size scan limit exceeded", ErrUnsupported)
+			}
 			sizes[i] = size
 		}
+		binarySizes[bin.ID] = sizes[i]
 	}
 	return sizes, nil
 }

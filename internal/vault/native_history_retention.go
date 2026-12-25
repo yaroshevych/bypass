@@ -26,7 +26,9 @@ func nativeBinarySize(db *gok.Database, binary *gok.Binary) (int64, bool) {
 	return size, true
 }
 
-func nativeHistorySnapshotSize(db *gok.Database, entry *gok.Entry, binarySizes map[int]int64) (int64, error) {
+const maxBinarySizeScanBytes = 256 << 20
+
+func nativeHistorySnapshotSize(db *gok.Database, entry *gok.Entry, binarySizes map[int]int64, scanned *int64) (int64, error) {
 	size := int64(len(entry.Tags))
 	for _, value := range entry.Values {
 		size += int64(len(value.Key) + len(value.Value.Content))
@@ -37,6 +39,10 @@ func nativeHistorySnapshotSize(db *gok.Database, entry *gok.Entry, binarySizes m
 			var valid bool
 			binarySize, valid = nativeBinarySize(db, ref.Find(db))
 			if !valid {
+				return 0, ErrWrite
+			}
+			*scanned += binarySize
+			if *scanned > maxBinarySizeScanBytes {
 				return 0, ErrWrite
 			}
 			binarySizes[ref.Value.ID] = binarySize
@@ -64,7 +70,7 @@ func trimNativeHistory(db *gok.Database, entry *gok.Entry) error {
 	}
 
 	binarySizes := make(map[int]int64)
-	var keptItems, keptSize int64
+	var keptItems, keptSize, scanned int64
 	for historyIndex := len(entry.Histories) - 1; historyIndex >= 0; historyIndex-- {
 		history := &entry.Histories[historyIndex]
 		for entryIndex := len(history.Entries) - 1; entryIndex >= 0; entryIndex-- {
@@ -73,7 +79,7 @@ func trimNativeHistory(db *gok.Database, entry *gok.Entry) error {
 				return nil
 			}
 			if maxSize >= 0 {
-				size, err := nativeHistorySnapshotSize(db, &history.Entries[entryIndex], binarySizes)
+				size, err := nativeHistorySnapshotSize(db, &history.Entries[entryIndex], binarySizes, &scanned)
 				if err != nil {
 					return err
 				}
