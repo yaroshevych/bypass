@@ -325,6 +325,7 @@ func waitOmarchyThemeChange(ctx context.Context) tea.Cmd {
 func (m *Model) Close() {
 	if m.runs != nil {
 		clear(m.runs.grants)
+		m.clearRunReplies()
 	}
 	if m.closed {
 		return

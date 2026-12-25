@@ -88,6 +88,25 @@ func TestCloseLastViewClearsQueuedRunReply(t *testing.T) {
 	}
 }
 
+func TestCloseClearsQueuedRunReplyBuffers(t *testing.T) {
+	m := New(Options{})
+	owned := newSecretValues(context.Background())
+	owned.Put("ref", []byte("queued-secret"))
+	target := runTarget{ref: "ref", session: "session", entry: "entry", field: "Password"}
+	grant := runSessionGrant{session: "session", identity: "digest", entry: "entry", field: "Password"}
+	m.runs = &runState{
+		replies: map[*secretValues][]runTarget{owned: {target}},
+		grants:  map[runSessionGrant]string{grant: "agent"},
+	}
+	m.Close()
+	if len(m.runs.grants) != 0 || len(m.runs.replies) != 0 {
+		t.Fatal("Close retained queued replies or grants")
+	}
+	if values := owned.Take(); values != nil {
+		t.Fatal("Close retained queued reply values")
+	}
+}
+
 func TestCloseSharedViewPreservesSessionAndQueuedRunReply(t *testing.T) {
 	m := New(Options{})
 	defer m.Close()
