@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"encoding/xml"
+	"fmt"
 	"io"
 )
 
@@ -97,12 +98,19 @@ func (e *Encoder) Encode(db *Database) error {
 		rawContent = append(ih.Bytes(), rawContent...)
 	}
 
+	// Do not create files that this reader would reject due to its size limit.
+	if len(rawContent) > maxDatabaseContentBytes {
+		return fmt.Errorf("database content exceeds %d bytes", maxDatabaseContentBytes)
+	}
 	// Encode raw content
 	encodedContent, err := encodeRawContent(db, rawContent, transformedKey)
 	if err != nil {
 		return err
 	}
 
+	if len(encodedContent) > maxDatabaseContentBytes {
+		return fmt.Errorf("encrypted database content exceeds %d bytes", maxDatabaseContentBytes)
+	}
 	// Writes the encrypted database content
 	_, err = e.w.Write(encodedContent)
 	return err

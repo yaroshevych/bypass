@@ -298,3 +298,35 @@ func TestWidgetServiceNotifiesAndRefreshesAfterExternalEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWidgetServiceRejectsMalformedVaultAndRemainsResponsive(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "malformed.kdbx")
+	data := []byte{0x03, 0xd9, 0xa2, 0x9a, 0x67, 0xfb, 0x4b, 0xb5, 0x01, 0x00, 0x03, 0x00, 0x03, 0x01, 0x00, 0x01}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var input, output bytes.Buffer
+	enc := json.NewEncoder(&input)
+	if err := enc.Encode(widgetRequest{Action: "open", Path: path, Password: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := enc.Encode(widgetRequest{Action: "items"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := widgetCommandWithApprovals(&input, &output, false); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&output)
+	var opened, items widgetResponse
+	if err := dec.Decode(&opened); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&items); err != nil {
+		t.Fatal(err)
+	}
+	if opened.Error == "" || items.Error != "vault is locked" {
+		t.Fatalf("unexpected responses: %#v %#v", opened, items)
+	}
+}

@@ -62,7 +62,7 @@ func (d *Decoder) Decode(db *Database) error {
 	}
 
 	// Decode raw content
-	rawContent, err := io.ReadAll(d.r)
+	rawContent, err := readBounded(d.r, maxDatabaseContentBytes, "encrypted database content")
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func (d *Decoder) Decode(db *Database) error {
 	}
 	// HeaderHash is optional in older KDBX3 files. When present it must match
 	// the exact header bytes read from disk, including unknown ordering.
-	if !db.Header.IsKdbx4() && db.Content.Meta == nil {
+	if db.Content.Meta == nil || db.Content.Root == nil {
 		return errDatabaseIntegrityFailed
 	}
 	if !db.Header.IsKdbx4() && db.Content.Meta.HeaderHash != "" {
@@ -130,7 +130,7 @@ func decodeRawContent(db *Database, content []byte, transformedKey []byte) error
 	}
 
 	// CBC decryption panics on a malformed IV or incomplete block.
-	if !db.Header.IsKdbx4() && (bytes.Equal(db.Header.FileHeaders.CipherID, CipherAES) || bytes.Equal(db.Header.FileHeaders.CipherID, CipherTwoFish)) {
+	if bytes.Equal(db.Header.FileHeaders.CipherID, CipherAES) || bytes.Equal(db.Header.FileHeaders.CipherID, CipherTwoFish) {
 		if len(db.Header.FileHeaders.EncryptionIV) != 16 || len(content)%16 != 0 {
 			return errDatabaseIntegrityFailed
 		}
@@ -186,10 +186,12 @@ func decodeRawContent(db *Database, content []byte, transformedKey []byte) error
 		}
 		defer r.Close()
 
-		decryptedContent, err = io.ReadAll(r)
-		// KDBX4's decrypted stream can include cipher padding after gzip data.
-		// KDBX3's block framing removes that padding before decompression.
-		if err != nil && !db.Header.IsKdbx4() {
+		// KDBX4's decrypted stream may include cipher padding after the gzip member.
+		if db.Header.IsKdbx4() {
+			r.Multistream(false)
+		}
+		decryptedContent, err = readBounded(r, maxDatabaseContentBytes, "decompressed database content")
+		if err != nil {
 			return err
 		}
 	}

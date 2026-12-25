@@ -21,6 +21,13 @@ malicious processes running as the same user.
 
 Bypass supports KDBX 3.x and 4.x vaults. YubiKey authentication is unsupported.
 
+Vaults must have at most 256 MiB of encrypted content and 256 MiB of
+uncompressed content. Content blocks and individual inner-header fields are
+limited to 64 MiB. Outer headers are limited to 4 MiB in total and 1 MiB per
+field. AES key derivation is limited to 20 million rounds. Argon2 is limited to
+256 MiB of memory, 128 iterations, 32 parallel threads, and a memory-times-
+iterations product of 4 GiB. Vaults that exceed these limits cannot be opened.
+
 If saving would discard unsupported vault information, Bypass lists what will be
 lost and asks for confirmation. Approval applies only to that save, and an
 encrypted backup must succeed first. This also applies to password changes.

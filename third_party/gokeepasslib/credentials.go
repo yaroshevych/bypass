@@ -58,6 +58,22 @@ func (c *DBCredentials) buildTransformedKey(db *Database) ([]byte, error) {
 	}
 
 	if db.Header.IsKdbx4() {
+		params := db.Header.FileHeaders.KdfParameters
+		if params == nil {
+			return nil, errors.New("missing KDF parameters")
+		}
+		switch {
+		case reflect.DeepEqual(params.UUID, KdfArgon2):
+			if params.Iterations == 0 || params.Iterations > maxKDFIterations || params.Parallelism == 0 || params.Parallelism > maxKDFParallelism || params.Memory < uint64(params.Parallelism)*8*1024 || params.Memory > maxKDFMemoryBytes || params.Memory*params.Iterations > maxKDFMemoryWork {
+				return nil, errors.New("Argon2 KDF parameters outside supported resource limits")
+			}
+		case reflect.DeepEqual(params.UUID, KdfAES4), reflect.DeepEqual(params.UUID, KdfAES3):
+			if params.Rounds > maxAESRounds {
+				return nil, errors.New("AES KDF rounds exceed supported limit")
+			}
+		default:
+			return nil, errors.New("unsupported KDF")
+		}
 		if reflect.DeepEqual(db.Header.FileHeaders.KdfParameters.UUID, KdfArgon2) {
 			// Argon 2
 			transformedKey = argon2.DKey(
@@ -81,6 +97,9 @@ func (c *DBCredentials) buildTransformedKey(db *Database) ([]byte, error) {
 			transformedKey = key[:]
 		}
 	} else {
+		if db.Header.FileHeaders.TransformRounds > maxAESRounds {
+			return nil, errors.New("AES KDF rounds exceed supported limit")
+		}
 		// AES
 		key, err := cryptAESKey(
 			transformedKey,

@@ -50,6 +50,15 @@ const (
 	headerIDKdfParameters      = 11
 	headerIDPublicCustomData   = 12
 
+	// Bound memory and work taken from untrusted database headers.
+	maxHeaderBytes      = 4 << 20
+	maxHeaderFieldBytes = 1 << 20
+	maxKDFMemoryBytes   = 256 << 20
+	maxKDFIterations    = 128
+	maxKDFParallelism   = 32
+	maxKDFMemoryWork    = uint64(4) << 30
+	maxAESRounds        = 20000000
+
 	memorySize = 1024 * 1024
 
 	defaultTransformRounds = 6000
@@ -259,7 +268,7 @@ func NewKDBX4FileHeaders() *FileHeaders {
 func (h *DBHeader) readFrom(r io.Reader) error {
 	// Save read data into a buffer that will be the RawData
 	buffer := bytes.NewBuffer([]byte{})
-	tR := io.TeeReader(r, buffer)
+	tR := io.TeeReader(io.LimitReader(r, maxHeaderBytes), buffer)
 
 	// Read signature
 	h.Signature = new(Signature)
@@ -302,6 +311,9 @@ func (fh *FileHeaders) readHeader4(r io.Reader) error {
 	if err := binary.Read(r, binary.LittleEndian, &length); err != nil {
 		return err
 	}
+	if uint64(length) > maxHeaderFieldBytes {
+		return fmt.Errorf("header field %d length %d exceeds limit", id, length)
+	}
 	data = make([]byte, length)
 	if err := binary.Read(r, binary.LittleEndian, &data); err != nil {
 		return err
@@ -322,6 +334,9 @@ func (fh *FileHeaders) readHeader31(r io.Reader) error {
 	if err := binary.Read(r, binary.LittleEndian, &length); err != nil {
 		return err
 	}
+	if uint64(length) > maxHeaderFieldBytes {
+		return fmt.Errorf("header field %d length %d exceeds limit", id, length)
+	}
 	data = make([]byte, length)
 	if err := binary.Read(r, binary.LittleEndian, &data); err != nil {
 		return err
@@ -341,7 +356,7 @@ func (fh *FileHeaders) readFileHeader(id uint8, data []byte) error {
 		fh.CipherID = data
 	case headerIDCompressionsFlags:
 		if len(data) != 4 {
-			return io.ErrUnexpectedEOF
+			return fmt.Errorf("compression flags: invalid length %d", len(data))
 		}
 		fh.CompressionFlags = binary.LittleEndian.Uint32(data)
 	case headerIDMasterSeed:
@@ -350,7 +365,7 @@ func (fh *FileHeaders) readFileHeader(id uint8, data []byte) error {
 		fh.TransformSeed = data
 	case headerIDTransformRounds:
 		if len(data) != 8 {
-			return io.ErrUnexpectedEOF
+			return fmt.Errorf("transform rounds: invalid length %d", len(data))
 		}
 		fh.TransformRounds = binary.LittleEndian.Uint64(data)
 	case headerIDEncryptionIV:
@@ -361,7 +376,7 @@ func (fh *FileHeaders) readFileHeader(id uint8, data []byte) error {
 		fh.StreamStartBytes = data
 	case headerIDInnerRandomStream:
 		if len(data) != 4 {
-			return io.ErrUnexpectedEOF
+			return fmt.Errorf("inner stream ID: invalid length %d", len(data))
 		}
 		fh.InnerRandomStreamID = binary.LittleEndian.Uint32(data)
 	case headerIDKdfParameters:
@@ -384,8 +399,28 @@ func (k *KdfParameters) readKdfParameters(data []byte) error {
 	}
 
 	k.RawData = dict
+	seen := make(map[string]bool)
 	for _, item := range dict.Items {
-		switch string(item.Name) {
+		name := string(item.Name)
+		if seen[name] {
+			return fmt.Errorf("duplicate KDF parameter %s", name)
+		}
+		seen[name] = true
+		want := 0
+		switch name {
+		case "$UUID":
+			want = 16
+		case "R", "M", "I":
+			want = 8
+		case "P", "V":
+			want = 4
+		case "S":
+			want = 32
+		}
+		if want > 0 && len(item.Value) != want {
+			return fmt.Errorf("KDF parameter %s: invalid length %d", name, len(item.Value))
+		}
+		switch name {
 		case "$UUID":
 			k.UUID = item.Value
 		case "R":
@@ -407,6 +442,9 @@ func (k *KdfParameters) readKdfParameters(data []byte) error {
 		default:
 			return ErrUnknownParameterID(string(item.Name))
 		}
+	}
+	if !seen["$UUID"] || !seen["S"] {
+		return errors.New("missing KDF UUID or salt")
 	}
 	return nil
 }
@@ -547,6 +585,9 @@ func (vd *VariantDictionary) readVariantDictionary(data []byte) error {
 			if err := binary.Read(r, binary.LittleEndian, &vdi.NameLength); err != nil {
 				return err
 			}
+			if vdi.NameLength < 0 || vdi.NameLength > maxHeaderFieldBytes || int64(vdi.NameLength) > int64(r.Len()) {
+				return fmt.Errorf("invalid variant dictionary name length %d", vdi.NameLength)
+			}
 			vdi.Name = make([]byte, vdi.NameLength)
 			if err := binary.Read(r, binary.LittleEndian, &vdi.Name); err != nil {
 				return err
@@ -554,6 +595,9 @@ func (vd *VariantDictionary) readVariantDictionary(data []byte) error {
 
 			if err := binary.Read(r, binary.LittleEndian, &vdi.ValueLength); err != nil {
 				return err
+			}
+			if vdi.ValueLength < 0 || vdi.ValueLength > maxHeaderFieldBytes || int64(vdi.ValueLength) > int64(r.Len()) {
+				return fmt.Errorf("invalid variant dictionary value length %d", vdi.ValueLength)
 			}
 			vdi.Value = make([]byte, vdi.ValueLength)
 			if err := binary.Read(r, binary.LittleEndian, &vdi.Value); err != nil {

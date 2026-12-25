@@ -90,6 +90,12 @@ ForLoop:
 		if err := binary.Read(r, binary.LittleEndian, &length); err != nil {
 			return err
 		}
+		if length < 0 || length > maxInnerHeaderFieldBytes {
+			return fmt.Errorf("inner header %d: invalid length %d", headerType, length)
+		}
+		if remaining, ok := r.(interface{ Len() int }); ok && int64(length) > int64(remaining.Len()) {
+			return fmt.Errorf("inner header %d: %w", headerType, io.ErrUnexpectedEOF)
+		}
 		data = make([]byte, length)
 		if err := binary.Read(r, binary.LittleEndian, &data); err != nil {
 			return err
@@ -97,16 +103,25 @@ ForLoop:
 
 		switch headerType {
 		case InnerHeaderTerminator:
+			if length != 0 {
+				return fmt.Errorf("inner header terminator has length %d", length)
+			}
 			// End of inner header
 			break ForLoop
 		case InnerHeaderIRSID:
 			// Found InnerRandomStream ID
+			if len(data) != 4 {
+				return fmt.Errorf("inner stream ID: invalid length %d", len(data))
+			}
 			ih.InnerRandomStreamID = binary.LittleEndian.Uint32(data)
 		case InnerHeaderIRSKey:
 			// Found InnerRandomStream Key
 			ih.InnerRandomStreamKey = data
 		case InnerHeaderBinary:
 			// Found a binary
+			if len(data) == 0 {
+				return fmt.Errorf("inner binary: missing protection byte")
+			}
 			var protection byte
 			reader := bytes.NewReader(data)
 
@@ -146,6 +161,9 @@ func (ih *InnerHeader) writeTo(w io.Writer) error {
 	}
 
 	for _, item := range ih.Binaries {
+		if len(item.Content) > maxInnerHeaderFieldBytes-1 {
+			return fmt.Errorf("inner binary exceeds %d bytes", maxInnerHeaderFieldBytes-1)
+		}
 		buf := []byte{item.MemoryProtection}
 		buf = append(buf, item.Content...)
 		if err := writeToInnerHeader(w, InnerHeaderBinary, buf); err != nil {
