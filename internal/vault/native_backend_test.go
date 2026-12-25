@@ -325,7 +325,7 @@ func TestUnsupportedMetadataConsentBacksUpBeforeLossyWrite(t *testing.T) {
 	}
 	// Bind this detected loss to the disposable vault state.
 	db.native.lossFields, db.native.writeBlocked = fields, true
-	change := Change{Kind: AddEntry, GroupUUID: db.RootUUID, Values: map[string]string{"Title": "Consent"}}
+	change := Change{Kind: AddEntry, GroupUUID: db.RootUUID, Values: map[string]string{"Title": "Consent"}, CustomFields: []Field{{Name: "Plugin", Value: "value", Protected: true}}}
 	backups := filepath.Join(t.TempDir(), "backups")
 	before, err := os.ReadFile(path)
 	if err != nil {
@@ -785,6 +785,41 @@ func TestEntryAttachmentConsentBindsContents(t *testing.T) {
 	change.Attachments[0].Data = []byte("two")
 	if hash == changeLossOperation("vault", [32]byte{}, change) {
 		t.Fatal("consent did not bind attachment data")
+	}
+}
+
+func TestCustomFieldConsentBindsFields(t *testing.T) {
+	fields := func() []Field {
+		return []Field{{Name: "A", Value: "one"}, {Name: "B", Value: "two", Protected: true}}
+	}
+	base := Change{Kind: AddEntry, CustomFields: fields()}
+	hash := changeLossOperation("vault", [32]byte{}, base)
+	if hash != changeLossOperation("vault", [32]byte{}, Change{Kind: AddEntry, CustomFields: fields()}) {
+		t.Fatal("consent digest was not deterministic")
+	}
+	nilFields := Change{Kind: AddEntry}
+	emptyFields := Change{Kind: AddEntry, CustomFields: []Field{}}
+	if changeLossOperation("vault", [32]byte{}, nilFields) == changeLossOperation("vault", [32]byte{}, emptyFields) {
+		t.Fatal("consent did not distinguish omitted from empty custom fields")
+	}
+	tests := []struct {
+		name   string
+		fields []Field
+	}{
+		{"name", []Field{{Name: "X", Value: "one"}, {Name: "B", Value: "two", Protected: true}}},
+		{"value", []Field{{Name: "A", Value: "changed"}, {Name: "B", Value: "two", Protected: true}}},
+		{"protection", []Field{{Name: "A", Value: "one"}, {Name: "B", Value: "two", Protected: false}}},
+		{"count", []Field{{Name: "A", Value: "one"}}},
+		{"order", []Field{{Name: "B", Value: "two", Protected: true}, {Name: "A", Value: "one"}}},
+		{"nil", nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := Change{Kind: AddEntry, CustomFields: tc.fields}
+			if hash == changeLossOperation("vault", [32]byte{}, changed) {
+				t.Fatal("consent did not bind custom fields")
+			}
+		})
 	}
 }
 

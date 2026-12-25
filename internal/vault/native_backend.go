@@ -455,6 +455,22 @@ func changeLossOperation(path string, revision [32]byte, change Change) [32]byte
 		writeConsentString(h, key)
 		writeConsentString(h, change.Values[key])
 	}
+	if change.CustomFields == nil {
+		writeConsentBytes(h, []byte{0})
+	} else {
+		writeConsentBytes(h, []byte{1})
+		binary.LittleEndian.PutUint64(count[:], uint64(len(change.CustomFields)))
+		writeConsentBytes(h, count[:])
+		for _, field := range change.CustomFields {
+			writeConsentString(h, field.Name)
+			writeConsentString(h, field.Value)
+			if field.Protected {
+				writeConsentBytes(h, []byte{1})
+			} else {
+				writeConsentBytes(h, []byte{0})
+			}
+		}
+	}
 	if change.PasswordChanged {
 		writeConsentBytes(h, []byte{1})
 	} else {
