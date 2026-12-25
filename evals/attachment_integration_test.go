@@ -253,7 +253,10 @@ func TestDuplicateAttachmentSaveIsRejectedTmux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := gok.NewDatabase()
+	db, err := gok.NewDatabase()
+	if err != nil {
+		t.Fatal(err)
+	}
 	db.Credentials = gok.NewPasswordCredentials(fixturePassword)
 	if err := gok.NewDecoder(bytes.NewReader(raw)).Decode(db); err != nil {
 		t.Fatal(err)
