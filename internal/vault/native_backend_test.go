@@ -241,6 +241,52 @@ func TestNativeWritesRejectDuplicateLiveUUIDs(t *testing.T) {
 	}
 }
 
+func TestMemoryProtectionAppliesToNewStandardFields(t *testing.T) {
+	path, creds, db, backend := nativeFixture(t)
+	defer func() { db.Clear() }()
+	protection := &db.native.db.Content.Meta.MemoryProtection
+	protection.ProtectTitle.Bool = true
+	protection.ProtectUserName.Bool = true
+	protection.ProtectURL.Bool = true
+	protection.ProtectNotes.Bool = true
+	backup := filepath.Join(t.TempDir(), "backups")
+	applyFixtureChange(t, backend, &db, creds, Change{
+		Kind: AddEntry, GroupUUID: db.RootUUID,
+		Values: map[string]string{
+			"Title": "Protected Entry", "UserName": "protected-user",
+			"URL": "https://example.test", "Notes": "protected-note",
+			"Email": "plain@example.test",
+		},
+	}, backup)
+
+	check := func(t *testing.T, raw *gok.Database) {
+		t.Helper()
+		entries := raw.Content.Root.Groups[0].Entries
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d, want 1", len(entries))
+		}
+		got := make(map[string]bool)
+		for _, value := range entries[0].Values {
+			got[value.Key] = value.Value.Protected.Bool
+		}
+		for _, key := range []string{"Title", "UserName", "URL", "Notes"} {
+			if !got[key] {
+				t.Fatalf("%s protection = false, want true", key)
+			}
+		}
+		if got["Email"] {
+			t.Fatal("Email protection = true, want false")
+		}
+	}
+	check(t, db.native.db)
+	opened, err := backend.Open(context.Background(), path, creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Clear()
+	check(t, opened.native.db)
+}
+
 func TestNativeUUIDValidationAllowsHistoryUUIDReuse(t *testing.T) {
 	db := mustNewDatabase()
 	entry := mustNewEntry()

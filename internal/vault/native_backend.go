@@ -1305,7 +1305,7 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 		if err != nil {
 			return nil, ErrWrite
 		}
-		fillNativeValues(&e, change.Values)
+		fillNativeValues(&e, s.db, change.Values)
 		for _, field := range change.CustomFields {
 			setNativeValue(&e, field.Name, field.Value, field.Protected)
 		}
@@ -1336,7 +1336,7 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 			return nil, err
 		}
 		e.Times.LastModificationTime = nativeTimestamp()
-		fillNativeValues(e, change.Values)
+		fillNativeValues(e, s.db, change.Values)
 		if change.CustomFields != nil {
 			for i := range e.Values {
 				key := e.Values[i].Key
@@ -1571,14 +1571,40 @@ func setNativeValue(e *gok.Entry, key, value string, protected bool) {
 	e.Values = append(e.Values, gok.ValueData{Key: key, Value: gok.V{Content: value, Protected: wrapperBool(protected)}})
 }
 func wrapperBool(v bool) (out wrappers.BoolWrapper) { out.Bool = v; return }
-func fillNativeValues(e *gok.Entry, values map[string]string) {
+func nativeFieldProtected(db *gok.Database, key string) bool {
+	if db == nil || db.Content == nil || db.Content.Meta == nil {
+		return false
+	}
+	protection := db.Content.Meta.MemoryProtection
+	switch key {
+	case "Title":
+		return protection.ProtectTitle.Bool
+	case "UserName":
+		return protection.ProtectUserName.Bool
+	case "Password":
+		return protection.ProtectPassword.Bool
+	case "URL":
+		return protection.ProtectURL.Bool
+	case "Notes":
+		return protection.ProtectNotes.Bool
+	default:
+		return false
+	}
+}
+
+func fillNativeValues(e *gok.Entry, db *gok.Database, values map[string]string) {
 	for key, val := range values {
 		protected := false
+		found := false
 		for _, existing := range e.Values {
 			if existing.Key == key {
 				protected = existing.Value.Protected.Bool
+				found = true
 				break
 			}
+		}
+		if !found {
+			protected = nativeFieldProtected(db, key)
 		}
 		setNativeValue(e, key, val, protected)
 	}
