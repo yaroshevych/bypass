@@ -7,6 +7,7 @@ import (
 	"golang.org/x/sys/unix"
 	"net"
 	"os"
+	"strconv"
 )
 
 func authenticate(conn *net.UnixConn) error {
@@ -23,10 +24,29 @@ func authenticate(conn *net.UnixConn) error {
 	if failure != nil {
 		return failure
 	}
-	if peer.Uid != uint32(os.Getuid()) {
+	return verifyPeer(peer.Uid, int(peer.Pid), procExecutable)
+}
+
+func verifyPeer(uid uint32, pid int, executablePath func(int) (string, error)) error {
+	if uid != uint32(os.Getuid()) {
 		return errors.New("IPC peer UID mismatch")
 	}
-	return nil
+	path, err := executablePath(pid)
+	if err != nil || path == "" {
+		return errors.New("cannot identify IPC peer")
+	}
+	return sameExecutable(path)
+}
+
+func procExecutable(pid int) (string, error) {
+	path, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe")
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", errors.New("empty executable path")
+	}
+	return path, nil
 }
 
 func peerPID(conn *net.UnixConn) (int, error) {
