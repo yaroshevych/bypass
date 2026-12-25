@@ -27,6 +27,13 @@ type runAliasResolver struct {
 	resolveCalls int
 }
 
+func TestRunDetailLineSanitizesVaultTitleLabel(t *testing.T) {
+	line := ansi.Strip((&Model{}).runDetailLine("Bad\x1b[2JTitle", "Password"))
+	if strings.Contains(line, "\x1b") || strings.Contains(line, "2J") || !strings.Contains(line, "BadTitle:") {
+		t.Fatalf("run detail label was not sanitized: %q", line)
+	}
+}
+
 func (*runAliasResolver) Open(context.Context, string, vault.Credentials) (*vault.Database, error) {
 	return nil, errors.New("unexpected open")
 }

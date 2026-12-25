@@ -253,6 +253,7 @@ func (m *Model) runFieldPageSize() int {
 
 func (m *Model) runDetailLine(label, value string) string {
 	c := m.colors()
+	label = safe(label)
 	return c.secondary.Render(label+":") + strings.Repeat(" ", max(1, 11-len(label))) + c.primary.Render(safe(value))
 }
 

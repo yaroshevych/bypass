@@ -139,6 +139,119 @@ func TestNativeModelInheritsGroupSearchSetting(t *testing.T) {
 	}
 }
 
+func TestOpenRejectsDuplicateLiveUUIDsWithoutChangingVault(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*gok.Group)
+	}{
+		{"entries", func(root *gok.Group) {
+			duplicate := root.Entries[0]
+			root.Entries = append(root.Entries, duplicate)
+		}},
+		{"nested groups", func(root *gok.Group) {
+			duplicate := gok.NewGroup()
+			duplicate.UUID = root.UUID
+			duplicate.Name = "Nested duplicate"
+			root.Groups = append(root.Groups, duplicate)
+		}},
+		{"entry and group", func(root *gok.Group) {
+			root.Entries[0].UUID = root.Groups[0].UUID
+		}},
+		{"zero entry", func(root *gok.Group) {
+			root.Entries[0].UUID = gok.UUID{}
+		}},
+		{"zero group", func(root *gok.Group) {
+			root.Groups[0].UUID = gok.UUID{}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path, creds, db, backend := nativeFixture(t)
+			root := &db.native.db.Content.Root.Groups[0]
+			root.Entries = []gok.Entry{gok.NewEntry()}
+			root.Groups = []gok.Group{gok.NewGroup()}
+			tt.mutate(root)
+			file, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := gok.NewEncoder(file).Encode(db.native.db); err != nil {
+				_ = file.Close()
+				t.Fatal(err)
+			}
+			if err := file.Close(); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := backend.Open(context.Background(), path, creds); !errors.Is(err, ErrMalformed) {
+				t.Fatalf("Open error = %v, want malformed vault", err)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Fatal("rejected vault was changed")
+			}
+		})
+	}
+}
+
+func TestNativeWritesRejectDuplicateLiveUUIDs(t *testing.T) {
+	for _, write := range []struct {
+		name string
+		run  func(*NativeBackend, *Database, Credentials, string) error
+	}{
+		{"apply", func(backend *NativeBackend, db *Database, creds Credentials, backup string) error {
+			_, err := backend.Apply(context.Background(), db, creds, Change{
+				Kind: AddEntry, GroupUUID: db.RootUUID, Values: map[string]string{"Title": "blocked"},
+			}, backup)
+			return err
+		}},
+		{"change credentials", func(backend *NativeBackend, db *Database, creds Credentials, backup string) error {
+			next := Credentials{Password: []byte("replacement master")}
+			defer next.Clear()
+			_, err := backend.ChangeCredentials(context.Background(), db, creds, next, backup)
+			return err
+		}},
+	} {
+		t.Run(write.name, func(t *testing.T) {
+			path, creds, db, backend := nativeFixture(t)
+			root := &db.native.db.Content.Root.Groups[0]
+			duplicate := gok.NewEntry()
+			root.Entries = append(root.Entries, duplicate, duplicate)
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := write.run(backend, db, creds, filepath.Join(t.TempDir(), "backups")); !errors.Is(err, ErrMalformed) {
+				t.Fatalf("write error = %v, want malformed vault", err)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Fatal("rejected write changed the vault")
+			}
+		})
+	}
+}
+
+func TestNativeUUIDValidationAllowsHistoryUUIDReuse(t *testing.T) {
+	db := gok.NewDatabase()
+	entry := gok.NewEntry()
+	db.Content.Root.Groups[0].Entries = []gok.Entry{entry}
+	historyEntry := entry
+	db.Content.Root.Groups[0].Entries[0].Histories = []gok.History{{Entries: []gok.Entry{historyEntry}}}
+	if err := validateNativeUUIDs(db); err != nil {
+		t.Fatalf("history reuse rejected: %v", err)
+	}
+}
+
 type cancelAfterFirstCheck struct {
 	context.Context
 	calls int

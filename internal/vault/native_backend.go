@@ -623,6 +623,53 @@ func (b *NativeBackend) openWithNativeCredentials(ctx context.Context, path stri
 	return db, nil
 }
 
+// validateNativeUUIDs enforces KeePass's database-wide identity namespace for
+// live groups and entries. History entries intentionally reuse their live
+// entry's UUID, so snapshots are not included.
+func validateNativeUUIDs(db *gok.Database) error {
+	if db == nil || db.Content == nil || db.Content.Root == nil {
+		return ErrMalformed
+	}
+	seen := make(map[string]string)
+	add := func(id, kind string) error {
+		id = normalizeUUID(id)
+		if id == "" {
+			return fmt.Errorf("%w: missing live %s UUID", ErrMalformed, kind)
+		}
+		if id == "00000000-0000-0000-0000-000000000000" {
+			return fmt.Errorf("%w: all-zero live %s UUID", ErrMalformed, kind)
+		}
+		if previous, ok := seen[id]; ok {
+			return fmt.Errorf("%w: duplicate live %s and %s UUID", ErrMalformed, previous, kind)
+		}
+		seen[id] = kind
+		return nil
+	}
+	var walk func(*gok.Group) error
+	walk = func(group *gok.Group) error {
+		if err := add(uuidString(group.UUID), "group"); err != nil {
+			return err
+		}
+		for i := range group.Entries {
+			if err := add(uuidString(group.Entries[i].UUID), "entry"); err != nil {
+				return err
+			}
+		}
+		for i := range group.Groups {
+			if err := walk(&group.Groups[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for i := range db.Content.Root.Groups {
+		if err := walk(&db.Content.Root.Groups[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func nativeCredentials(creds Credentials) (*gok.DBCredentials, error) {
 	if creds.NoPassword && creds.KeyFile == "" {
 		return nil, ErrUnlock
@@ -646,6 +693,9 @@ func nativeCredentials(creds Credentials) (*gok.DBCredentials, error) {
 func nativeModel(state *nativeState) (*Database, error) {
 	if state == nil || state.db == nil || state.db.Content == nil || state.db.Content.Root == nil {
 		return nil, ErrUnlock
+	}
+	if err := validateNativeUUIDs(state.db); err != nil {
+		return nil, err
 	}
 	d := &Database{native: state, Name: filepath.Base(state.path), RecycleBinEnabled: state.db.Content.Meta.RecycleBinEnabled.Bool}
 	meta := state.db.Content.Meta
@@ -1421,6 +1471,9 @@ func (b *NativeBackend) Apply(ctx context.Context, db *Database, _ Credentials, 
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, ErrInvalidPath
 	}
+	if err := validateNativeUUIDs(s.db); err != nil {
+		return nil, err
+	}
 	saved, err := writeNativeFile(ctx, s.path, s.db, info.Mode(), db.Revision)
 	if err != nil {
 		return nil, err
@@ -1773,6 +1826,10 @@ func (b *NativeBackend) ChangeCredentialsAllowingMetadataLoss(ctx context.Contex
 	if err != nil || !info.Mode().IsRegular() {
 		scrubNativeDatabase(candidate)
 		return nil, ErrInvalidPath
+	}
+	if err := validateNativeUUIDs(candidate); err != nil {
+		scrubNativeDatabase(candidate)
+		return nil, err
 	}
 	saved, err := writeNativeFile(ctx, s.path, candidate, info.Mode(), db.Revision)
 	if err != nil {
