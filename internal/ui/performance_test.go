@@ -129,3 +129,56 @@ func BenchmarkUpdateLargeVault(b *testing.B) {
 		m.Update(struct{}{})
 	}
 }
+
+func TestSearchCacheSurvivesUnrelatedUpdates(t *testing.T) {
+	m := New(Options{})
+	m.ws.Open(fixture("/tmp/search-cache-updates.kdbx"))
+	m.normalize()
+	m.ws.ActiveView().Query = "alice"
+	m.refreshSearchCache()
+	cache := m.searchCache
+	if cache == nil {
+		t.Fatal("search cache was not created")
+	}
+	m.Update(struct{}{})
+	if m.searchCache != cache {
+		t.Fatal("unrelated update invalidated the search cache")
+	}
+}
+
+func TestNormalizeRefreshesSearchCacheForNewQuery(t *testing.T) {
+	m := New(Options{})
+	m.ws.Open(fixture("/tmp/search-cache-norm.kdbx"))
+	m.normalize()
+	v := m.ws.ActiveView()
+	v.Query = "alice"
+	m.normalize()
+	if m.searchCache == nil || m.searchCache.key != "all\x00alice" {
+		t.Fatalf("normalize did not cache the search: %#v", m.searchCache)
+	}
+	if got := m.entries(); len(got) != 1 || got[0].UUID != "a" {
+		t.Fatalf("alice search = %#v", got)
+	}
+	v.Query = "Beta"
+	m.normalize()
+	if m.searchCache == nil || m.searchCache.key != "all\x00Beta" {
+		t.Fatalf("query change did not replace the cache: %#v", m.searchCache)
+	}
+	if got := m.entries(); len(got) != 1 || got[0].UUID != "b" {
+		t.Fatalf("Beta search = %#v", got)
+	}
+}
+
+func BenchmarkSearchLargeVault(b *testing.B) {
+	m := largeModel(5000)
+	nav := m.currentNav()
+	if got := m.filterEntries(nav, "entry"); len(got) == 0 {
+		b.Fatal("warm search returned no entries")
+	}
+	queries := []string{"entry 42", "entry 7", "user12", "site9", "title 5"}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		m.searchCache = nil
+		_ = m.filterEntries(nav, queries[i%len(queries)])
+	}
+}

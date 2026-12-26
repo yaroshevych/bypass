@@ -415,9 +415,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if _, tick := msg.(tickMsg); !tick {
-		m.searchCache = nil
-	}
 	if _, isKey := msg.(tea.KeyMsg); !isKey {
 		if cmd, ok := m.updateRun(msg); ok {
 			return m, cmd
@@ -594,7 +591,6 @@ func (m *Model) touchActive() {
 }
 
 func (m *Model) key(k tea.KeyMsg) tea.Cmd {
-	m.searchCache = nil
 	if m.secretRunes(k) {
 		return nil
 	}

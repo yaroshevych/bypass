@@ -335,17 +335,28 @@ func (s *Session) Search(query string) ([]string, error) {
 // SearchEntries ranks a caller-filtered subset while preserving the TUI's
 // group and tab ordering decisions.
 func (s *Session) SearchEntries(query string, entries []vault.Entry) []string {
-	unlocked := false
-	if s != nil {
-		s.mu.Lock()
-		unlocked = s.db.Unlocked()
-		s.mu.Unlock()
-	}
-	ids, _ := searchEntries(query, entries, unlocked, false)
+	ids, _ := searchEntriesInDocuments(query, s.SearchDocuments(entries))
 	return ids
 }
 
+// SearchDocuments projects entries into non-secret search documents using
+// the session's current unlock state. Callers can cache the result and reuse
+// it for multiple queries.
+func (s *Session) SearchDocuments(entries []vault.Entry) []search.Document {
+	unlocked := false
+	if s != nil {
+		s.mu.Lock()
+		unlocked = s.db != nil && s.db.Unlocked()
+		s.mu.Unlock()
+	}
+	return searchDocuments(entries, unlocked, false)
+}
+
 func searchEntries(query string, entries []vault.Entry, unlocked, skipRecycled bool) ([]string, error) {
+	return searchEntriesInDocuments(query, searchDocuments(entries, unlocked, skipRecycled))
+}
+
+func searchDocuments(entries []vault.Entry, unlocked, skipRecycled bool) []search.Document {
 	docs := make([]search.Document, 0, len(entries))
 	for _, entry := range entries {
 		if skipRecycled && entry.Recycled {
@@ -359,6 +370,10 @@ func searchEntries(query string, entries []vault.Entry, unlocked, skipRecycled b
 		}
 		docs = append(docs, search.Document{ID: entry.UUID, Title: get("Title"), Username: get("UserName"), URL: get("URL"), Notes: get("Notes"), Group: entry.GroupPath, Tags: entry.Tags})
 	}
+	return docs
+}
+
+func searchEntriesInDocuments(query string, docs []search.Document) ([]string, error) {
 	matches, err := search.Find(query, docs)
 	if err != nil {
 		return nil, err

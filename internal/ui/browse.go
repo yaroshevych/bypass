@@ -497,6 +497,9 @@ func (m *Model) normalize() {
 		return
 	}
 	m.remapNav()
+	if v.Query != "" {
+		m.refreshSearchCache()
+	}
 	entries := m.entries()
 	for _, e := range entries {
 		if e.UUID == v.SelectedUUID {

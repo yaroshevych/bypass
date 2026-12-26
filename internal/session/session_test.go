@@ -268,3 +268,28 @@ func TestCredentialBytesAreWipedOnLockAndAdoptNil(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchDocumentsExcludeSecretsAndRecycledWhenRequested(t *testing.T) {
+	entries := []vault.Entry{
+		{UUID: "a", Tags: []string{"work"}, GroupPath: "/Root", Fields: []vault.Field{
+			{Name: "Title", Value: "Public title"},
+			{Name: "UserName", Value: "alice"},
+			{Name: "Notes", Value: "locked note"},
+			{Name: "Password", Value: "secret", Protected: true},
+			{Name: "Custom", Value: "hidden", Protected: true},
+		}},
+		{UUID: "b", Recycled: true, Fields: []vault.Field{{Name: "Title", Value: "Recycled"}}},
+	}
+	docs := searchDocuments(entries, false, false)
+	if len(docs) != 2 || docs[0].Title != "Public title" || docs[0].Username != "alice" || docs[0].Notes != "locked note" || docs[1].ID != "b" {
+		t.Fatalf("unexpected documents: %#v", docs)
+	}
+	unlocked := searchDocuments(entries, true, false)
+	if unlocked[0].Notes != "" {
+		t.Fatal("unlocked projection exposed notes")
+	}
+	live := searchDocuments(entries, false, true)
+	if len(live) != 1 || live[0].ID != "a" {
+		t.Fatalf("recycled filtering failed: %#v", live)
+	}
+}

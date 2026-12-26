@@ -28,11 +28,14 @@ type navigationCache struct {
 }
 
 // entryListCache holds the ordered entry list for the active view when no
-// search query is applied.
+// search query is applied, plus lazily built search documents for that list.
 type entryListCache struct {
 	db      *vault.Database
 	key     string
+	kind    string
 	entries []vault.Entry
+	docs    []search.Document
+	byID    map[string]vault.Entry
 }
 
 type sidebarRow struct {
@@ -365,8 +368,36 @@ func (m *Model) navEntries(s *workspace.Session, nav navItem) []vault.Entry {
 	if entries == nil {
 		entries = []vault.Entry{}
 	}
-	m.listCache = &entryListCache{db: db, key: nav.key, entries: entries}
+	m.listCache = &entryListCache{db: db, key: nav.key, kind: nav.kind, entries: entries}
 	return entries
+}
+
+// searchDocuments returns the cached search documents and entry index for a
+// cached nav entry list. Bin keeps entries from search-disabled groups.
+func (m *Model) searchDocuments(s *workspace.Session, c *entryListCache) ([]search.Document, map[string]vault.Entry) {
+	if c.docs != nil {
+		return c.docs, c.byID
+	}
+	entries := c.entries
+	if c.kind != "trash" {
+		searchable := make(map[string]bool, len(s.Database().Groups))
+		for _, g := range s.Database().Groups {
+			searchable[g.UUID] = g.SearchEnabled
+		}
+		filtered := make([]vault.Entry, 0, len(entries))
+		for _, e := range entries {
+			if searchable[e.GroupUUID] {
+				filtered = append(filtered, e)
+			}
+		}
+		entries = filtered
+	}
+	c.docs = s.Core.SearchDocuments(entries)
+	c.byID = make(map[string]vault.Entry, len(entries))
+	for _, e := range entries {
+		c.byID[e.UUID] = e
+	}
+	return c.docs, c.byID
 }
 
 func (m *Model) filterEntries(nav navItem, query string) []vault.Entry {
@@ -384,35 +415,15 @@ func (m *Model) filterEntries(nav navItem, query string) []vault.Entry {
 	if m.searchCache != nil && m.searchCache.db == s.Database() && m.searchCache.key == cacheKey {
 		return m.searchCache.entries
 	}
-	searchable := map[string]bool{}
-	for _, g := range s.Database().Groups {
-		searchable[g.UUID] = g.SearchEnabled
-	}
-	base := m.navEntries(s, nav)
-	var entries []vault.Entry
-	if nav.kind == "trash" {
-		entries = base
-	} else {
-		entries = make([]vault.Entry, 0, len(base))
-		for _, e := range base {
-			// Bin is an explicit user-selected view; keep its entries searchable
-			// even when their former group was excluded from ordinary searches.
-			if searchable[e.GroupUUID] {
-				entries = append(entries, e)
-			}
-		}
-	}
-	if len(entries) == 0 {
+	m.navEntries(s, nav)
+	docs, byID := m.searchDocuments(s, m.listCache)
+	matches, err := search.Find(query, docs)
+	if err != nil || len(matches) == 0 {
 		return []vault.Entry{}
 	}
-	byID := make(map[string]vault.Entry, len(entries))
-	for _, e := range entries {
-		byID[e.UUID] = e
-	}
-	ids := s.Core.SearchEntries(query, entries)
-	result := make([]vault.Entry, 0, len(ids))
-	for _, id := range ids {
-		result = append(result, byID[id])
+	result := make([]vault.Entry, 0, len(matches))
+	for _, match := range matches {
+		result = append(result, byID[match.ID])
 	}
 	return result
 }
