@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     name: Build release archives
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v6.1.0
@@ -46,7 +46,7 @@ jobs:
             export GOOS GOARCH CGO_ENABLED=0
             make build VERSION="$VERSION"
 
-            if [[ "$target" == darwin/arm64 ]]; then
+            if [[ "$target" == linux/amd64 ]]; then
               version_output="$(./bin/bypass --version)"
               test "$version_output" = "bypass $VERSION"
               ./bin/bypass --help >/dev/null
