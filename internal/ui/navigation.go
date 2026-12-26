@@ -7,6 +7,7 @@ import (
 
 	"bypass/internal/search"
 	"bypass/internal/vault"
+	"bypass/internal/workspace"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -16,10 +17,25 @@ type entrySearchCache struct {
 	entries []vault.Entry
 }
 
+// navigationCache holds the derived sidebar tree and the per-view entry counts
+// for one database state. Counts match filterEntries with an empty query.
+type navigationCache struct {
+	db     *vault.Database
+	items  []navItem
+	counts map[string]int
+}
+
 type sidebarRow struct {
 	index int // -1: a non-selectable section header or spacer
 	label string
 	count bool
+}
+
+// invalidateDataCaches drops derived views of the active database. Call it
+// after in-place database mutations that keep the same Database pointer.
+func (m *Model) invalidateDataCaches() {
+	m.searchCache = nil
+	m.navCache = nil
 }
 
 func (m *Model) recordItemUse() {
@@ -82,20 +98,52 @@ func (m *Model) sidebarViewport(height int) ([]sidebarRow, int) {
 	return rows, viewportOffset(selected, len(rows), max(1, height), v.NavOffset)
 }
 
-func (m *Model) allNavigation() []navItem {
-	items := []navItem{{label: "All Entries", kind: "all", key: "all"}, {label: "Favorites", kind: "favorites", key: "favorites"}, {label: "Recent", kind: "recent", key: "recent"}, {label: "Bin", kind: "trash", key: "trash"}}
-	s := m.ws.ActiveSession()
-	if s == nil || s.Database() == nil {
-		return items
+func baseNavigationItems() []navItem {
+	return []navItem{{label: "All Entries", kind: "all", key: "all"}, {label: "Favorites", kind: "favorites", key: "favorites"}, {label: "Recent", kind: "recent", key: "recent"}, {label: "Bin", kind: "trash", key: "trash"}}
+}
+
+func (m *Model) buildNavigationCache(s *workspace.Session) *navigationCache {
+	items := baseNavigationItems()
+	db := s.Database()
+	counts := map[string]int{}
+	for _, kind := range []string{"all", "favorites", "recent", "trash", "tags", "accessed", "frequent"} {
+		counts[kind] = 0
 	}
 	tags := map[string]bool{}
-	for _, e := range s.Database().Entries {
-		if !e.Recycled {
-			for _, tag := range e.Tags {
-				tag = strings.TrimSpace(tag)
-				if tag != "" && !strings.EqualFold(tag, "Favorite") {
-					tags[tag] = true
+	for i := range db.Entries {
+		e := &db.Entries[i]
+		if e.Recycled {
+			counts["trash"]++
+			continue
+		}
+		counts["all"]++
+		counts["recent"]++
+		if hasFavoriteTag(e.Tags) {
+			counts["favorites"]++
+		}
+		counts["group:"+e.GroupUUID]++
+		if len(e.Tags) > 0 {
+			counts["tags"]++
+		}
+		if s.Usage[e.UUID].Count != 0 {
+			counts["accessed"]++
+			counts["frequent"]++
+		}
+		for j, raw := range e.Tags {
+			tag := strings.TrimSpace(raw)
+			if tag != raw || tag == "" || strings.EqualFold(tag, "Favorite") {
+				continue
+			}
+			tags[tag] = true
+			duplicate := false
+			for k := 0; k < j; k++ {
+				if e.Tags[k] == raw {
+					duplicate = true
+					break
 				}
+			}
+			if !duplicate {
+				counts["tag:"+tag]++
 			}
 		}
 	}
@@ -109,9 +157,12 @@ func (m *Model) allNavigation() []navItem {
 	}
 	byID := make(map[string]vault.Group)
 	children := make(map[string][]vault.Group)
-	for _, g := range s.Database().Groups {
+	for _, g := range db.Groups {
 		byID[g.UUID] = g
 		children[g.ParentUUID] = append(children[g.ParentUUID], g)
+		if g.Recycled && g.UUID != db.RecycleBinUUID && g.ParentUUID == db.RecycleBinUUID {
+			counts["trash"]++
+		}
 	}
 	visited := make(map[string]bool)
 	var skipBranch func(vault.Group)
@@ -129,7 +180,7 @@ func (m *Model) allNavigation() []navItem {
 		if visited[g.UUID] {
 			return
 		}
-		if g.Recycled || g.UUID == s.Database().RecycleBinUUID || s.Database().RecycleBinEnabled && !s.Database().RecycleBinVerified && strings.EqualFold(g.Name, "Recycle Bin") {
+		if g.Recycled || g.UUID == db.RecycleBinUUID || db.RecycleBinEnabled && !db.RecycleBinVerified && strings.EqualFold(g.Name, "Recycle Bin") {
 			skipBranch(g)
 			return
 		}
@@ -139,21 +190,43 @@ func (m *Model) allNavigation() []navItem {
 			visit(child, depth+1)
 		}
 	}
-	for _, g := range s.Database().Groups {
+	for _, g := range db.Groups {
 		if _, hasParent := byID[g.ParentUUID]; !hasParent {
 			visit(g, 0)
 		}
 	}
-	for _, g := range s.Database().Groups {
+	for _, g := range db.Groups {
 		visit(g, 0)
 	}
-	return items
+	return &navigationCache{db: db, items: items, counts: counts}
 }
+
 func (m *Model) buildNavigation() []navItem {
-	return m.allNavigation()
+	s := m.ws.ActiveSession()
+	if s == nil || s.Database() == nil {
+		return baseNavigationItems()
+	}
+	if m.navCache != nil && m.navCache.db == s.Database() {
+		return m.navCache.items
+	}
+	m.navCache = m.buildNavigationCache(s)
+	return m.navCache.items
 }
+
+// navCounts returns cached per-view entry counts for the active database.
+func (m *Model) navCounts() map[string]int {
+	s := m.ws.ActiveSession()
+	if s == nil || s.Database() == nil {
+		return nil
+	}
+	if m.navCache == nil || m.navCache.db != s.Database() {
+		m.navCache = m.buildNavigationCache(s)
+	}
+	return m.navCache.counts
+}
+
 func (m *Model) navByKey(key string) navItem {
-	for _, item := range m.allNavigation() {
+	for _, item := range m.navigation() {
 		if item.key == key {
 			return item
 		}

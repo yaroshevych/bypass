@@ -1359,6 +1359,9 @@ func (m *Model) teardownSessionState(id string, database *vault.Database, wasAct
 	if m.searchCache != nil && m.searchCache.db == database {
 		m.searchCache = nil
 	}
+	if m.navCache != nil && m.navCache.db == database {
+		m.navCache = nil
+	}
 	if m.detailSession == id {
 		m.cancelFocusedDetails()
 	}

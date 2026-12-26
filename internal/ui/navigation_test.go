@@ -26,6 +26,7 @@ func TestSidebarOmitsEmptyTagsSectionAndFavoriteTag(t *testing.T) {
 	}
 
 	m.ws.ActiveSession().Database().Entries[0].Tags = []string{"Favorite", "Work"}
+	m.invalidateDataCaches()
 	foundWork, foundTagsSection := false, false
 	for _, item := range m.navigation() {
 		if item.kind == "tag" {

@@ -136,6 +136,7 @@ type Model struct {
 	dragging                                int
 	dragStartX                              int
 	searchCache                             *entrySearchCache
+	navCache                                *navigationCache
 	searchOrigin                            *workspace.View
 	service                                 *session.Service
 	store                                   RecentStore
@@ -341,7 +342,7 @@ func (m *Model) Close() {
 	m.gate.Clear()
 	m.pinInput.clear()
 	m.helpQuery.clear()
-	m.searchCache = nil
+	m.invalidateDataCaches()
 	m.searchOrigin = nil
 	m.clearEditor()
 	if m.clipCancel != nil {

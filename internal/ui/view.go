@@ -1201,6 +1201,7 @@ func (m *Model) navLines(width, height int, focused bool) []string {
 	items := m.navigation()
 	compact := m.compactAppearance()
 	rows, start := m.sidebarViewport(height)
+	counts := m.navCounts()
 	componentRows := make([]listComponentRow, 0, min(height, len(rows)-start))
 	for r := start; r < len(rows) && len(componentRows) < height; r++ {
 		row := rows[r]
@@ -1219,7 +1220,7 @@ func (m *Model) navLines(width, height int, focused bool) []string {
 		}
 		i := row.index
 		item := items[i]
-		countValue := len(m.entriesFor(item, ""))
+		countValue := counts[item.key]
 		itemLabel := safe(item.label)
 		indent := strings.Repeat("  ", min(item.depth, 5))
 		text := indent + itemLabel
