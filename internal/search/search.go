@@ -45,6 +45,7 @@ const (
 
 type term struct {
 	value    []rune
+	lower    []rune
 	field    field
 	negative bool
 	phrase   bool
@@ -64,8 +65,12 @@ func Find(query string, docs []Document) ([]Result, error) {
 		}
 		return results, nil
 	}
-	for _, doc := range docs {
-		score, matched := scoreDocument(doc, terms)
+	exactTitle := exactTitleRunes(terms)
+	var scratch docScratch
+	for i := range docs {
+		doc := &docs[i]
+		var lowered docLowered
+		score, matched := scoreDocument(doc, terms, &scratch, &lowered, exactTitle)
 		if matched {
 			results = append(results, Result{ID: doc.ID, Score: score})
 		}
@@ -96,7 +101,7 @@ func Positions(query, fieldName, text string) []int {
 		if wanted == fieldAny {
 			continue
 		}
-		queryRunes := lowerRunes(t.value)
+		queryRunes := t.lower
 		if found := substringPositions(fieldRunes, queryRunes); len(found) > 0 {
 			for _, pos := range found {
 				positions[pos] = struct{}{}
@@ -163,7 +168,7 @@ func parse(query string) ([]term, error) {
 			return nil, ErrInvalidQuery
 		}
 		i = next
-		terms = append(terms, term{value: value, field: f, negative: negative, phrase: phrase})
+		terms = append(terms, term{value: value, lower: lowerRunes(value), field: f, negative: negative, phrase: phrase})
 		if len(terms) > maxTerms {
 			return nil, ErrInvalidQuery
 		}
@@ -243,10 +248,74 @@ func isURLScheme(runes []rune, start, colon int) bool {
 	return colon-start > 0 && colon+2 < len(runes) && runes[colon+1] == '/' && runes[colon+2] == '/'
 }
 
-func scoreDocument(doc Document, terms []term) (int, bool) {
+// docScratch holds reusable lowered rune buffers for one Find call. Each
+// buffer is overwritten for the next document so querying never allocates per
+// document.
+type docScratch struct {
+	title, username, url, notes, group, tag []rune
+}
+
+type docLowered struct {
+	titleSet, usernameSet, urlSet, notesSet, groupSet bool
+}
+
+func lowerStringInto(dst []rune, value string) []rune {
+	dst = dst[:0]
+	for _, r := range value {
+		dst = append(dst, unicode.ToLower(r))
+	}
+	return dst
+}
+
+func (s *docScratch) titleRunes(d *Document, lowered *docLowered) []rune {
+	if !lowered.titleSet {
+		s.title = lowerStringInto(s.title, d.Title)
+		lowered.titleSet = true
+	}
+	return s.title
+}
+
+func (s *docScratch) usernameRunes(d *Document, lowered *docLowered) []rune {
+	if !lowered.usernameSet {
+		s.username = lowerStringInto(s.username, d.Username)
+		lowered.usernameSet = true
+	}
+	return s.username
+}
+
+func (s *docScratch) urlRunes(d *Document, lowered *docLowered) []rune {
+	if !lowered.urlSet {
+		s.url = lowerStringInto(s.url, d.URL)
+		lowered.urlSet = true
+	}
+	return s.url
+}
+
+func (s *docScratch) groupRunes(d *Document, lowered *docLowered) []rune {
+	if !lowered.groupSet {
+		s.group = lowerStringInto(s.group, d.Group)
+		lowered.groupSet = true
+	}
+	return s.group
+}
+
+func (s *docScratch) notesRunes(d *Document, lowered *docLowered) []rune {
+	if !lowered.notesSet {
+		s.notes = lowerStringInto(s.notes, d.Notes)
+		lowered.notesSet = true
+	}
+	return s.notes
+}
+
+func (s *docScratch) tagRunes(value string) []rune {
+	s.tag = lowerStringInto(s.tag, value)
+	return s.tag
+}
+
+func scoreDocument(doc *Document, terms []term, scratch *docScratch, lowered *docLowered, exactTitle []rune) (int, bool) {
 	score := 0
 	for _, t := range terms {
-		termScore, matched := matchTerm(doc, t)
+		termScore, matched := matchTerm(doc, t, scratch, lowered)
 		if t.negative {
 			if matched {
 				return 0, false
@@ -258,32 +327,34 @@ func scoreDocument(doc Document, terms []term) (int, bool) {
 		}
 		score += termScore
 	}
-	if exactTitleQuery(doc.Title, terms) {
+	if exactTitle != nil && equalRunes(scratch.titleRunes(doc, lowered), exactTitle) {
 		score += 10000
 	}
 	return score, true
 }
 
-func exactTitleQuery(title string, terms []term) bool {
-	var values []string
+func exactTitleRunes(terms []term) []rune {
+	var expected []rune
 	for _, t := range terms {
 		if t.negative {
 			continue
 		}
 		if t.field != fieldAny && t.field != fieldTitle {
-			return false
+			return nil
 		}
-		values = append(values, string(t.value))
+		if expected != nil {
+			expected = append(expected, ' ')
+		} else {
+			expected = []rune{}
+		}
+		expected = append(expected, t.lower...)
 	}
-	if len(values) == 0 {
-		return false
-	}
-	return equalFoldRunes([]rune(title), []rune(strings.Join(values, " ")))
+	return expected
 }
 
-func matchTerm(doc Document, t term) (int, bool) {
+func matchTerm(doc *Document, t term, scratch *docScratch, lowered *docLowered) (int, bool) {
 	if t.field == fieldAny || t.field == fieldTitle {
-		if score, ok := titleScore(doc.Title, t); ok {
+		if score, ok := titleScore(scratch.titleRunes(doc, lowered), t.lower, t.phrase); ok {
 			if t.field == fieldTitle || t.field == fieldAny {
 				return score, true
 			}
@@ -294,8 +365,8 @@ func matchTerm(doc Document, t term) (int, bool) {
 	}
 	best := 0
 	matched := false
-	matchText := func(value string, base int) {
-		if ok, position := hasSubstring(value, t.value); ok {
+	matchText := func(value []rune, base int) {
+		if ok, position := hasSubstringRunes(value, t.lower); ok {
 			s := base - minInt(position, base/4)
 			if !matched || s > best {
 				best, matched = s, true
@@ -303,28 +374,26 @@ func matchTerm(doc Document, t term) (int, bool) {
 		}
 	}
 	if t.field == fieldAny || t.field == fieldUsername {
-		matchText(doc.Username, 400)
+		matchText(scratch.usernameRunes(doc, lowered), 400)
 	}
 	if t.field == fieldAny || t.field == fieldURL {
-		matchText(doc.URL, 400)
+		matchText(scratch.urlRunes(doc, lowered), 400)
 	}
 	if t.field == fieldAny || t.field == fieldTag {
 		for _, tag := range doc.Tags {
-			matchText(tag, 400)
+			matchText(scratch.tagRunes(tag), 400)
 		}
 	}
 	if t.field == fieldAny || t.field == fieldGroup {
-		matchText(doc.Group, 400)
+		matchText(scratch.groupRunes(doc, lowered), 400)
 	}
 	if t.field == fieldAny || t.field == fieldNotes {
-		matchText(doc.Notes, 200)
+		matchText(scratch.notesRunes(doc, lowered), 200)
 	}
 	return best, matched
 }
 
-func titleScore(title string, t term) (int, bool) {
-	textRunes := lowerRunes([]rune(title))
-	queryRunes := lowerRunes(t.value)
+func titleScore(textRunes, queryRunes []rune, phrase bool) (int, bool) {
 	if len(queryRunes) == 0 {
 		return 0, false
 	}
@@ -340,7 +409,7 @@ func titleScore(title string, t term) (int, bool) {
 	if ok, position := hasSubstringRunes(textRunes, queryRunes); ok {
 		return 650 - minInt(position, 49), true
 	}
-	if positions := subsequencePositions(textRunes, queryRunes); len(positions) > 0 && !t.phrase {
+	if positions := subsequencePositions(textRunes, queryRunes); len(positions) > 0 && !phrase {
 		gaps := positions[len(positions)-1] - positions[0] + 1 - len(positions)
 		return 600 - minInt(gaps, 100), true
 	}
@@ -357,10 +426,6 @@ func wordPrefixPosition(text, query []rune) int {
 		}
 	}
 	return -1
-}
-
-func hasSubstring(text string, query []rune) (bool, int) {
-	return hasSubstringRunes(lowerRunes([]rune(text)), lowerRunes(query))
 }
 
 func hasSubstringRunes(text, query []rune) (bool, int) {
