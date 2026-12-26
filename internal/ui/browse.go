@@ -462,12 +462,30 @@ func (m *Model) selected() *vault.Entry {
 
 func (m *Model) selectedRow() *vault.Entry {
 	v := m.ws.ActiveView()
-	if v == nil {
+	s := m.ws.ActiveSession()
+	if v == nil || s == nil || s.Database() == nil || v.SelectedUUID == "" {
 		return nil
+	}
+	if v.Query == "" {
+		nav := m.currentNav()
+		if nav.kind != "trash" && nav.kind != "none" {
+			if m.navCache == nil || m.navCache.db != s.Database() {
+				m.buildNavigationCache(s)
+			}
+			if m.navCache != nil && m.navCache.db == s.Database() {
+				live := m.navCache.byUUID[v.SelectedUUID]
+				if live == nil || !navAllowsEntry(nav, live, s) {
+					return nil
+				}
+				entry := *live
+				return &entry
+			}
+		}
 	}
 	for _, e := range m.entries() {
 		if e.UUID == v.SelectedUUID {
-			return &e
+			entry := e
+			return &entry
 		}
 	}
 	return nil

@@ -301,6 +301,7 @@ func (m *Model) updateLifecycle(msg tea.Msg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		m.ws.Open(result.db)
+		m.invalidateDataCaches()
 		s := m.ws.ActiveSession()
 		m.ws.SetCredentials(s.ID, result.credentials)
 		s.ReadOnly, s.LastActivity = false, m.now()
@@ -311,6 +312,7 @@ func (m *Model) updateLifecycle(msg tea.Msg) (tea.Cmd, bool) {
 			m.clearLifecycle()
 			return nil, true
 		}
+		m.invalidateDataCaches()
 		m.ws.SetCredentials(result.sessionID, result.credentials)
 		m.ws.Sessions[result.sessionID].LastActivity = m.now()
 	}

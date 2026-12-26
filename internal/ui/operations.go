@@ -661,6 +661,7 @@ func (m *Model) updateOperation(msg tea.Msg) (tea.Cmd, bool) {
 			entry := &session.Database().Entries[index]
 			if entry.UUID == msg.entryID {
 				applyEntryDetails(entry, msg.fields)
+				m.invalidateDataCaches()
 				m.startEditor(entry, entry.GroupUUID)
 				m.editor.setAttachmentSizes(msg.sizes)
 				m.editor.setPassword(msg.password)
@@ -745,6 +746,7 @@ func (m *Model) updateOperation(msg tea.Msg) (tea.Cmd, bool) {
 			m.discardDatabase(msg.sessionID, msg.db)
 			return nil, true
 		}
+		m.invalidateDataCaches()
 		if msg.change.Kind == vault.RenameTag {
 			for i := range m.ws.Views {
 				view := &m.ws.Views[i]
@@ -853,6 +855,7 @@ func (m *Model) updateOperation(msg tea.Msg) (tea.Cmd, bool) {
 			m.discardDatabase(msg.sessionID, msg.db)
 			return nil, true
 		}
+		m.invalidateDataCaches()
 		m.ws.Sessions[msg.sessionID].LastActivity = m.now()
 		m.changeDismissed[msg.sessionID] = false
 		m.restoreGroup()
@@ -1361,6 +1364,9 @@ func (m *Model) teardownSessionState(id string, database *vault.Database, wasAct
 	}
 	if m.navCache != nil && m.navCache.db == database {
 		m.navCache = nil
+	}
+	if m.listCache != nil && m.listCache.db == database {
+		m.listCache = nil
 	}
 	if m.detailSession == id {
 		m.cancelFocusedDetails()

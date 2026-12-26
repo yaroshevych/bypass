@@ -90,3 +90,42 @@ func BenchmarkViewLargeVault(b *testing.B) {
 		_ = m.View()
 	}
 }
+
+func TestEntryListCacheReusesUntilInvalidated(t *testing.T) {
+	m := New(Options{})
+	m.ws.Open(fixture("/tmp/cache-reuse.kdbx"))
+	m.normalize()
+	first := m.entries()
+	second := m.entries()
+	if len(first) == 0 || len(first) != len(second) || &first[0] != &second[0] {
+		t.Fatal("repeated entry list reads did not reuse the cache")
+	}
+	m.ws.ActiveSession().Database().Entries[0].Fields[0].Value = "Updated Title"
+	m.invalidateDataCaches()
+	updated := m.entries()
+	if len(updated) == 0 || &updated[0] == &first[0] || updated[0].Get("Title") != "Updated Title" {
+		t.Fatal("invalidated entry list cache was not rebuilt")
+	}
+}
+
+func TestSelectedEntryReadsLiveFields(t *testing.T) {
+	m := New(Options{})
+	db := fixture("/tmp/live-selected.kdbx")
+	m.ws.Open(db)
+	m.width, m.height = 120, 35
+	m.normalize()
+	_ = m.View()
+	db.Entries[0].Fields[0].Value = "Live Title"
+	got := m.selected()
+	if got == nil || got.Get("Title") != "Live Title" {
+		t.Fatalf("selected entry kept a stale copy: %#v", got)
+	}
+}
+
+func BenchmarkUpdateLargeVault(b *testing.B) {
+	m := largeModel(2000)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		m.Update(struct{}{})
+	}
+}

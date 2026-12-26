@@ -137,6 +137,7 @@ type Model struct {
 	dragStartX                              int
 	searchCache                             *entrySearchCache
 	navCache                                *navigationCache
+	listCache                               *entryListCache
 	searchOrigin                            *workspace.View
 	service                                 *session.Service
 	store                                   RecentStore
@@ -536,6 +537,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		reused := m.ws.OpenWithCore(msg.db, msg.core)
+		m.invalidateDataCaches()
 		session := m.ws.ActiveSession()
 		if session != nil {
 			session.LastActivity = m.now()
@@ -805,7 +807,7 @@ func (m *Model) key(k tea.KeyMsg) tea.Cmd {
 			if v.Focus == 1 {
 				if e := m.selected(); e != nil {
 					m.ws.RecordAccess(session.ID, e.UUID, m.now())
-					m.searchCache = nil
+					m.invalidateDataCaches()
 				}
 			}
 			v.Focus++

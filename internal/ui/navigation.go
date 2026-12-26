@@ -17,12 +17,22 @@ type entrySearchCache struct {
 	entries []vault.Entry
 }
 
-// navigationCache holds the derived sidebar tree and the per-view entry counts
-// for one database state. Counts match filterEntries with an empty query.
+// navigationCache holds the derived sidebar tree, the per-view entry counts,
+// and live entry pointers for one database state. Counts match filterEntries
+// with an empty query.
 type navigationCache struct {
 	db     *vault.Database
 	items  []navItem
 	counts map[string]int
+	byUUID map[string]*vault.Entry
+}
+
+// entryListCache holds the ordered entry list for the active view when no
+// search query is applied.
+type entryListCache struct {
+	db      *vault.Database
+	key     string
+	entries []vault.Entry
 }
 
 type sidebarRow struct {
@@ -36,13 +46,14 @@ type sidebarRow struct {
 func (m *Model) invalidateDataCaches() {
 	m.searchCache = nil
 	m.navCache = nil
+	m.listCache = nil
 }
 
 func (m *Model) recordItemUse() {
 	if e := m.selected(); e != nil {
 		if s := m.ws.ActiveSession(); s != nil {
 			m.ws.RecordAccess(s.ID, e.UUID, m.now())
-			m.searchCache = nil
+			m.invalidateDataCaches()
 		}
 	}
 }
@@ -110,8 +121,12 @@ func (m *Model) buildNavigationCache(s *workspace.Session) *navigationCache {
 		counts[kind] = 0
 	}
 	tags := map[string]bool{}
+	byUUID := make(map[string]*vault.Entry, len(db.Entries))
 	for i := range db.Entries {
 		e := &db.Entries[i]
+		if _, seen := byUUID[e.UUID]; !seen {
+			byUUID[e.UUID] = e
+		}
 		if e.Recycled {
 			counts["trash"]++
 			continue
@@ -198,7 +213,7 @@ func (m *Model) buildNavigationCache(s *workspace.Session) *navigationCache {
 	for _, g := range db.Groups {
 		visit(g, 0)
 	}
-	return &navigationCache{db: db, items: items, counts: counts}
+	return &navigationCache{db: db, items: items, counts: counts, byUUID: byUUID}
 }
 
 func (m *Model) buildNavigation() []navItem {
@@ -283,65 +298,46 @@ func (m *Model) remapNav() {
 	v.NavKey = items[v.NavIndex].key
 	v.GroupUUID = items[v.NavIndex].group
 }
-func (m *Model) filterEntries(nav navItem, query string) []vault.Entry {
-	s := m.ws.ActiveSession()
-	if s == nil || s.Database() == nil {
-		return nil
+func navAllowsEntry(nav navItem, e *vault.Entry, s *workspace.Session) bool {
+	if (nav.kind == "trash") != e.Recycled {
+		return false
 	}
-	if nav.kind == "none" {
-		return nil
+	switch nav.kind {
+	case "favorites":
+		return hasFavoriteTag(e.Tags)
+	case "group":
+		return e.GroupUUID == nav.group
+	case "tag":
+		for _, tag := range e.Tags {
+			if tag == nav.value {
+				return true
+			}
+		}
+		return false
+	case "tags":
+		return len(e.Tags) > 0
+	case "accessed", "frequent":
+		return s.Usage[e.UUID].Count != 0
 	}
-	cacheKey := nav.key + "\x00" + query
-	if query != "" && m.searchCache != nil && m.searchCache.db == s.Database() && m.searchCache.key == cacheKey {
-		return m.searchCache.entries
-	}
-	searchable := map[string]bool{}
-	for _, g := range s.Database().Groups {
-		searchable[g.UUID] = g.SearchEnabled
+	return true
+}
+
+// navEntries returns the ordered entry list for nav without a search query.
+func (m *Model) navEntries(s *workspace.Session, nav navItem) []vault.Entry {
+	db := s.Database()
+	if m.listCache != nil && m.listCache.db == db && m.listCache.key == nav.key {
+		return m.listCache.entries
 	}
 	var entries []vault.Entry
-	for _, e := range s.Database().Entries {
-		if (nav.kind == "trash") != e.Recycled {
-			continue
-		}
-		switch nav.kind {
-		case "favorites":
-			if !m.isFavorite(&e) {
-				continue
-			}
-		case "group":
-			if e.GroupUUID != nav.group {
-				continue
-			}
-		case "tag":
-			found := false
-			for _, tag := range e.Tags {
-				if tag == nav.value {
-					found = true
-				}
-			}
-			if !found {
-				continue
-			}
-		case "tags":
-			if len(e.Tags) == 0 {
-				continue
-			}
-		case "accessed", "frequent":
-			if s.Usage[e.UUID].Count == 0 {
-				continue
-			}
-		}
-		// Bin is an explicit user-selected view; keep its entries searchable
-		// even when their former group was excluded from ordinary searches.
-		if query != "" && nav.kind != "trash" && !searchable[e.GroupUUID] {
+	for _, e := range db.Entries {
+		if !navAllowsEntry(nav, &e, s) {
 			continue
 		}
 		entries = append(entries, e)
 	}
 	if nav.kind == "trash" {
-		for _, group := range s.Database().Groups {
-			if group.Recycled && group.UUID != s.Database().RecycleBinUUID && group.ParentUUID == s.Database().RecycleBinUUID {
+		for _, group := range db.Groups {
+			if group.Recycled && group.UUID != db.RecycleBinUUID && group.ParentUUID == db.RecycleBinUUID {
 				entries = append(entries, vault.Entry{UUID: group.UUID, GroupUUID: group.ParentUUID, Recycled: true, OpaqueGroup: true, Fields: []vault.Field{{Name: "Title", Value: group.Name + "/"}}})
 			}
 		}
@@ -366,21 +362,60 @@ func (m *Model) filterEntries(nav navItem, query string) []vault.Entry {
 			return a.Last.After(b.Last)
 		})
 	}
+	if entries == nil {
+		entries = []vault.Entry{}
+	}
+	m.listCache = &entryListCache{db: db, key: nav.key, entries: entries}
+	return entries
+}
+
+func (m *Model) filterEntries(nav navItem, query string) []vault.Entry {
+	s := m.ws.ActiveSession()
+	if s == nil || s.Database() == nil {
+		return nil
+	}
+	if nav.kind == "none" {
+		return nil
+	}
 	if query == "" {
-		return entries
+		return m.navEntries(s, nav)
+	}
+	cacheKey := nav.key + "\x00" + query
+	if m.searchCache != nil && m.searchCache.db == s.Database() && m.searchCache.key == cacheKey {
+		return m.searchCache.entries
+	}
+	searchable := map[string]bool{}
+	for _, g := range s.Database().Groups {
+		searchable[g.UUID] = g.SearchEnabled
+	}
+	base := m.navEntries(s, nav)
+	var entries []vault.Entry
+	if nav.kind == "trash" {
+		entries = base
+	} else {
+		entries = make([]vault.Entry, 0, len(base))
+		for _, e := range base {
+			// Bin is an explicit user-selected view; keep its entries searchable
+			// even when their former group was excluded from ordinary searches.
+			if searchable[e.GroupUUID] {
+				entries = append(entries, e)
+			}
+		}
+	}
+	if len(entries) == 0 {
+		return []vault.Entry{}
 	}
 	byID := make(map[string]vault.Entry, len(entries))
 	for _, e := range entries {
 		byID[e.UUID] = e
 	}
 	ids := s.Core.SearchEntries(query, entries)
-	entries = nil
+	result := make([]vault.Entry, 0, len(ids))
 	for _, id := range ids {
-		entries = append(entries, byID[id])
+		result = append(result, byID[id])
 	}
-	return entries
+	return result
 }
-
 func (m *Model) refreshSearchCache() {
 	s, v := m.ws.ActiveSession(), m.ws.ActiveView()
 	if s == nil || s.Database() == nil || v == nil || v.Query == "" || m.gate.Protected() {

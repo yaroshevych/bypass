@@ -112,7 +112,7 @@ func (m *Model) acceptFocusedDetails(msg focusedDetailsMsg) tea.Cmd {
 			break
 		}
 	}
-	m.searchCache = nil
+	m.invalidateDataCaches()
 	return nil
 }
 
