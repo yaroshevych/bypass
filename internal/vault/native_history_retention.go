@@ -29,9 +29,15 @@ func nativeBinarySize(db *gok.Database, binary *gok.Binary) (int64, bool) {
 const maxBinarySizeScanBytes = 256 << 20
 
 func nativeHistorySnapshotSize(db *gok.Database, entry *gok.Entry, binarySizes map[int]int64, scanned *int64) (int64, error) {
-	size := int64(len(entry.Tags))
+	size := int64(len(entry.Tags) + len(entry.OverrideURL))
 	for _, value := range entry.Values {
 		size += int64(len(value.Key) + len(value.Value.Content))
+	}
+	for _, value := range entry.CustomData {
+		size += int64(len(value.Key) + len(value.Value))
+	}
+	for _, association := range entry.AutoType.Associations {
+		size += int64(len(association.Window) + len(association.KeystrokeSequence))
 	}
 	for _, ref := range entry.Binaries {
 		binarySize, ok := binarySizes[ref.Value.ID]

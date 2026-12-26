@@ -19,6 +19,10 @@ func TestResolveRunCommandRejectsSymlinkedScripts(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	preload := filepath.Join(root, "preload.js")
+	if err := os.WriteFile(preload, []byte("// preload fixture\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	link := filepath.Join(root, "link.sh")
 	if err := os.Symlink(script, link); err != nil {
 		t.Fatal(err)
@@ -35,6 +39,13 @@ func TestResolveRunCommandRejectsSymlinkedScripts(t *testing.T) {
 		{"python separate option value", []string{"python3", "-W", "ignore", "-u", link}},
 		{"node flag", []string{"node", "--no-warnings", link}},
 		{"node separate option value", []string{"node", "--require", "./preload.js", link}},
+		{"node require preload", []string{"node", "--require", link, script}},
+		{"node attached require preload", []string{"node", "--require=" + link, script}},
+		{"node short require preload", []string{"node", "-r", link, script}},
+		{"node attached short require preload", []string{"node", "-r" + link, script}},
+		{"node import preload", []string{"node", "--import", link, script}},
+		{"node loader preload", []string{"node", "--loader", link, script}},
+		{"node experimental loader preload", []string{"node", "--experimental-loader", link, script}},
 		{"node optional-looking value option", []string{"node", "--experimental-package-map", "package.json", link}},
 		{"ruby", []string{"ruby", "-I", "lib", link}},
 		{"ruby warning flag", []string{"ruby", "-W", link}},
@@ -71,6 +82,43 @@ func TestResolveRunCommandRejectsSymlinkedScripts(t *testing.T) {
 			_, err := resolveRunCommand(tc.args, root)
 			if err == nil || !strings.Contains(err.Error(), "symlink") {
 				t.Fatalf("resolveRunCommand(%q) error = %v, want symlink rejection", tc.args, err)
+			}
+		})
+	}
+}
+
+func TestResolveRunCommandNormalizesNodePreloadPaths(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"preload.js", "main.js"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("// fixture\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name      string
+		args      []string
+		pathIndex int
+		prefix    string
+	}{
+		{"long separate", []string{"node", "--require", "./preload.js", "main.js"}, 2, ""},
+		{"long attached", []string{"node", "--import=./preload.js", "main.js"}, 1, "--import="},
+		{"short separate", []string{"node", "-r", "./preload.js", "main.js"}, 2, ""},
+		{"short attached", []string{"node", "-r./preload.js", "main.js"}, 1, "-r"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			resolved, err := resolveRunCommand(tc.args, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := resolved[tc.pathIndex], tc.prefix+filepath.Join(root, "preload.js"); got != want {
+				t.Fatalf("resolved preload = %q, want %q", got, want)
+			}
+			if got, want := resolved[len(resolved)-1], filepath.Join(root, "main.js"); got != want {
+				t.Fatalf("resolved main script = %q, want %q", got, want)
 			}
 		})
 	}

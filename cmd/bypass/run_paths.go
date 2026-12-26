@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ type optionKind uint8
 const (
 	optFlag optionKind = iota
 	optValue
+	optModulePath
 	optScript
 	optStopValue
 	optStopFlag
@@ -145,7 +147,7 @@ func interpreterSpecFor(rawName string) (interpreterSpec, bool) {
 	case hasVersionSuffix(name, "node"):
 		short, long := optionKinds(
 			"",
-			"rC",
+			"C",
 			"",
 			"ep",
 			"",
@@ -177,6 +179,10 @@ func interpreterSpecFor(rawName string) (interpreterSpec, bool) {
 				[]string{"help", "version"},
 			),
 		)
+		short['r'] = optModulePath
+		for _, option := range []string{"require", "import", "loader", "experimental-loader"} {
+			long[option] = optModulePath
+		}
 		return interpreterSpec{short: short, long: long}, true
 	case hasVersionSuffix(name, "ruby"):
 		short, long := optionKinds(
@@ -409,6 +415,29 @@ func plainCommandPath(base, path string) (string, error) {
 	return runpkg.PlainPath(path)
 }
 
+// resolveNodeModulePath validates filesystem paths passed to Node's preload
+// options. Bare module specifiers (for example, "ts-node/register") are left
+// to Node's module resolver; relative and absolute paths are checked here.
+func resolveNodeModulePath(base, value string) (string, error) {
+	if strings.HasPrefix(strings.ToLower(value), "file:") {
+		parsed, err := url.Parse(value)
+		if err != nil || !strings.EqualFold(parsed.Scheme, "file") || (parsed.Host != "" && !strings.EqualFold(parsed.Host, "localhost")) || !filepath.IsAbs(parsed.Path) {
+			return "", fmt.Errorf("cannot validate Node file URL")
+		}
+		plain, err := plainCommandPath(base, parsed.Path)
+		if err != nil {
+			return "", err
+		}
+		parsed.Path = plain
+		parsed.RawPath = ""
+		return parsed.String(), nil
+	}
+	if !filepath.IsAbs(value) && !strings.HasPrefix(value, "./") && !strings.HasPrefix(value, "../") && !strings.HasPrefix(value, ".\\") && !strings.HasPrefix(value, "..\\") {
+		return value, nil
+	}
+	return plainCommandPath(base, value)
+}
+
 func setScriptArgument(args []string, index int, base string, optional bool) error {
 	if index < 0 || index >= len(args) {
 		return nil
@@ -518,6 +547,24 @@ options:
 						return nil, err
 					}
 					base = dir
+				}
+			case optModulePath:
+				if !hasValue {
+					if i+1 >= len(args) {
+						break options
+					}
+					i++
+					value = args[i]
+				}
+				resolved, err := resolveNodeModulePath(base, value)
+				if err != nil {
+					return nil, err
+				}
+				if hasValue {
+					prefix := arg[:len(arg)-len(value)]
+					args[i] = prefix + resolved
+				} else {
+					args[i] = resolved
 				}
 			case optScript:
 				if !hasValue {
@@ -658,6 +705,25 @@ func applyShortOptions(args []string, i int, token string, spec interpreterSpec,
 				}
 				newBase = dir
 			}
+			return false, false, newBase, nil
+		case optModulePath:
+			rest := cluster[j+1:]
+			if rest == "" {
+				if i+1 >= len(args) {
+					return false, false, newBase, nil
+				}
+				resolved, err := resolveNodeModulePath(base, args[i+1])
+				if err != nil {
+					return false, false, newBase, err
+				}
+				args[i+1] = resolved
+				return false, true, newBase, nil
+			}
+			resolved, err := resolveNodeModulePath(base, rest)
+			if err != nil {
+				return false, false, newBase, err
+			}
+			args[i] = token[:j+2] + resolved
 			return false, false, newBase, nil
 		case optScript:
 			rest := cluster[j+1:]

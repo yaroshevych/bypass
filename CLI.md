@@ -308,11 +308,14 @@ Bypass neither interrupts a running command nor retracts delivered credentials.
 working directory, referenced vault paths, and scripts launched by recognized
 interpreters, including scripts specified after interpreter options or through
 common wrappers such as `env`, `nohup`, `timeout`, `nice`, `stdbuf`, `setsid`,
-`sudo`, and `doas`. Use physical paths. Inline interpreter code (`-c`, `-e`, and
-similar) and unrecognized wrappers are not inspected as script paths; `env -S`
-strings with variable expansion are rejected because their expanded paths
-cannot be checked. The OS may report a physical working directory without
-revealing that the user entered it through a symlink.
+`sudo`, and `doas`. Node filesystem paths passed to preload options (`--require`,
+`--import`, and loader options) are checked too; bare package specifiers are
+left to Node's resolver and are not path-checked. Use physical paths. Inline
+interpreter code (`-c`, `-e`, and similar) and unrecognized wrappers are not
+inspected as script paths; `env -S` strings with variable expansion are
+rejected because their expanded paths cannot be checked. The OS may report a
+physical working directory without revealing that the user entered it through
+a symlink.
 
 The command receives plaintext secrets, which its descendants can inherit.
 Output is unmasked: printed credentials can reach the agent or logs. Approval

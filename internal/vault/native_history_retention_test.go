@@ -2,6 +2,7 @@ package vault
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	gok "github.com/tobischo/gokeepasslib/v3"
@@ -66,6 +67,44 @@ func TestNativeHistoryRetentionSizeIncludesAttachments(t *testing.T) {
 	}
 	if got := nativeHistoryCount(entry); got != 1 {
 		t.Fatalf("history count = %d, want one snapshot after oversized attachment is trimmed", got)
+	}
+}
+
+func TestNativeHistoryRetentionSizeIncludesAllSpecifiedEntryStrings(t *testing.T) {
+	tests := []struct {
+		name  string
+		apply func(*gok.Entry)
+	}{
+		{
+			name: "custom data key and value",
+			apply: func(entry *gok.Entry) {
+				entry.CustomData = []gok.CustomData{{Key: "custom", Value: strings.Repeat("x", 64)}}
+			},
+		},
+		{
+			name: "override URL",
+			apply: func(entry *gok.Entry) {
+				entry.OverrideURL = strings.Repeat("x", 64)
+			},
+		},
+		{
+			name: "auto type association",
+			apply: func(entry *gok.Entry) {
+				entry.AutoType.Associations = []gok.AutoTypeAssociation{{Window: strings.Repeat("w", 40), KeystrokeSequence: strings.Repeat("k", 40)}}
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db, entry := historyRetentionFixture(-1, 32)
+			tc.apply(&entry.Histories[0].Entries[0])
+			if err := trimNativeHistory(db, entry); err != nil {
+				t.Fatal(err)
+			}
+			if got := nativeHistoryCount(entry); got != 1 {
+				t.Fatalf("history count = %d, want oversized older snapshot to be removed", got)
+			}
+		})
 	}
 }
 
