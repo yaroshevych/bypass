@@ -1045,7 +1045,10 @@ func (m *Model) selectResult(change vault.Change) {
 }
 
 func (m *Model) fieldNames() []string {
-	e := m.selected()
+	return fieldNamesFor(m.selected())
+}
+
+func fieldNamesFor(e *vault.Entry) []string {
 	if e == nil {
 		return nil
 	}
@@ -1367,6 +1370,9 @@ func (m *Model) teardownSessionState(id string, database *vault.Database, wasAct
 	}
 	if m.listCache != nil && m.listCache.db == database {
 		m.listCache = nil
+	}
+	if m.detailCache != nil && m.detailCache.key.db == database {
+		m.detailCache = nil
 	}
 	if m.detailSession == id {
 		m.cancelFocusedDetails()

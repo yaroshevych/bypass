@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,5 +181,38 @@ func BenchmarkSearchLargeVault(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		m.searchCache = nil
 		_ = m.filterEntries(nav, queries[i%len(queries)])
+	}
+}
+
+func TestDetailLayoutCacheInvalidatesOnFieldAndFocusChanges(t *testing.T) {
+	m := New(Options{})
+	m.ws.Open(fixture("/tmp/detail-cache.kdbx"))
+	m.width, m.height = 120, 35
+	m.normalize()
+	plain, _ := m.detailLayout(50)
+	again, _ := m.detailLayout(50)
+	if len(plain) == 0 || len(plain) != len(again) || &plain[0] != &again[0] {
+		t.Fatal("unchanged detail layout did not reuse cached lines")
+	}
+	v := m.ws.ActiveView()
+	v.Focus = 2
+	v.FieldIndex = 0
+	focused, _ := m.detailLayout(50)
+	if strings.Join(focused, "\n") == strings.Join(plain, "\n") {
+		t.Fatal("detail cache ignored focus change")
+	}
+	m.ws.ActiveSession().Database().Entries[0].Fields[0].Value = "Changed Title"
+	updated, _ := m.detailLayout(50)
+	if !strings.Contains(strings.Join(updated, "\n"), "Changed Title") {
+		t.Fatal("detail layout cache did not notice a field change")
+	}
+}
+
+func BenchmarkDetailLayoutLargeVault(b *testing.B) {
+	m := largeModel(2000)
+	m.ws.ActiveView().Focus = 2
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, _ = m.detailLayout(60)
 	}
 }

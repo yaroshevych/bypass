@@ -50,6 +50,7 @@ func (m *Model) invalidateDataCaches() {
 	m.searchCache = nil
 	m.navCache = nil
 	m.listCache = nil
+	m.detailCache = nil
 }
 
 func (m *Model) recordItemUse() {

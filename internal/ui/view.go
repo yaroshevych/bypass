@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"hash/maphash"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	runpkg "bypass/internal/run"
 	dialogrender "bypass/internal/ui/dialog"
+	"bypass/internal/vault"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/charmbracelet/lipgloss"
@@ -1388,21 +1390,147 @@ func (m *Model) detailContent(width int) []string {
 	return lines
 }
 
+type detailCacheKey struct {
+	db          *vault.Database
+	uuid        string
+	fingerprint uint64
+	focus       int
+	fieldIndex  int
+	compact     bool
+	square      bool
+	ascii       bool
+	theme       string
+	omarchy     themeColors
+	hoverEntry  string
+	hoverTag    string
+	second      int64
+}
+
+type detailLayoutEntry struct {
+	lines     []string
+	positions []int
+}
+
+type detailLayoutCache struct {
+	key     detailCacheKey
+	layouts map[int]detailLayoutEntry
+}
+
+var detailFingerprintSeed = maphash.MakeSeed()
+
+func mixDetailHash(h uint64, value string) uint64 {
+	return h ^ (maphash.String(detailFingerprintSeed, value) + 0x9e3779b97f4a7c15 + (h << 6) + (h >> 2))
+}
+
+func mixDetailUint(h uint64, value uint64) uint64 {
+	return h ^ (value + 0x9e3779b97f4a7c15 + (h << 6) + (h >> 2))
+}
+
+func entryDetailFingerprint(e *vault.Entry) uint64 {
+	if e == nil {
+		return 0
+	}
+	var h uint64
+	for _, value := range []string{e.UUID, e.GroupUUID, e.GroupPath} {
+		h = mixDetailHash(h, value)
+	}
+	h = mixDetailUint(h, uint64(e.Modified.UnixNano()))
+	h = mixDetailUint(h, uint64(e.Expires.UnixNano()))
+	h = mixDetailUint(h, uint64(e.HistoryCount))
+	h = mixDetailUint(h, uint64(e.TOTPPeriodSeconds))
+	flags := uint64(0)
+	if e.OpaqueGroup {
+		flags |= 1 << 0
+	}
+	if e.Recycled {
+		flags |= 1 << 1
+	}
+	if e.ExpiryEnabled {
+		flags |= 1 << 2
+	}
+	if e.HasTOTP {
+		flags |= 1 << 3
+	}
+	if e.HasPassword {
+		flags |= 1 << 4
+	}
+	if e.DetailsLoaded {
+		flags |= 1 << 5
+	}
+	h = mixDetailUint(h, flags)
+	for _, tag := range e.Tags {
+		h = mixDetailHash(h, tag)
+	}
+	for _, name := range e.AttachmentNames {
+		h = mixDetailHash(h, name)
+	}
+	for _, field := range e.Fields {
+		h = mixDetailHash(h, field.Name)
+		h = mixDetailHash(h, field.Value)
+		if field.Protected {
+			h = mixDetailUint(h, 1)
+		}
+	}
+	return h
+}
+
 func (m *Model) detailLayout(width int) ([]string, []int) {
 	styles := m.colors()
-	primary, secondary, active := styles.primary, styles.secondary, styles.active
-	compact := m.compactAppearance()
-	if row := m.selectedRow(); row != nil && row.OpaqueGroup {
+	secondary := styles.secondary
+	row := m.selectedRow()
+	if row != nil && row.OpaqueGroup {
 		var lines []string
 		for _, line := range dialogrender.WrapMessage("To restore this group, use Move Entry… and choose a destination. You can also permanently delete it.", max(1, width-2)) {
 			lines = append(lines, secondary.Render(" "+line))
 		}
 		return lines, nil
 	}
-	e := m.selected()
+	e := row
 	if e == nil {
 		return []string{secondary.Render(" Select an entry")}, nil
 	}
+	if m.revealEntry != "" || len(m.revealValue) != 0 {
+		return m.renderDetailLayout(e, width)
+	}
+	s := m.ws.ActiveSession()
+	if s == nil || s.Database() == nil {
+		return m.renderDetailLayout(e, width)
+	}
+	v := m.ws.ActiveView()
+	focus, fieldIndex := 1, 0
+	if v != nil {
+		focus, fieldIndex = v.Focus, v.FieldIndex
+	}
+	key := detailCacheKey{
+		db:          s.Database(),
+		uuid:        e.UUID,
+		fingerprint: entryDetailFingerprint(e),
+		focus:       focus,
+		fieldIndex:  fieldIndex,
+		compact:     m.compactAppearance(),
+		square:      m.smallDialogScreenOrClassic(),
+		ascii:       m.settings.ASCII,
+		theme:       m.settings.Theme,
+		omarchy:     m.omarchyColors,
+		hoverEntry:  m.hoveredTagEntry,
+		hoverTag:    m.hoveredTag,
+		second:      m.now().Unix(),
+	}
+	if m.detailCache == nil || m.detailCache.key != key {
+		m.detailCache = &detailLayoutCache{key: key, layouts: make(map[int]detailLayoutEntry, 2)}
+	}
+	if cached, ok := m.detailCache.layouts[width]; ok {
+		return cached.lines, cached.positions
+	}
+	lines, positions := m.renderDetailLayout(e, width)
+	m.detailCache.layouts[width] = detailLayoutEntry{lines: lines, positions: positions}
+	return lines, positions
+}
+
+func (m *Model) renderDetailLayout(e *vault.Entry, width int) ([]string, []int) {
+	styles := m.colors()
+	primary, secondary, active := styles.primary, styles.secondary, styles.active
+	compact := m.compactAppearance()
 	focused := false
 	if v := m.ws.ActiveView(); v != nil {
 		focused = v.Focus == 2
@@ -1412,7 +1540,7 @@ func (m *Model) detailLayout(width int) ([]string, []int) {
 		header.hoveredTag = m.hoveredTag
 	}
 	lines := header.renderWithIndent(styles, width, m.now(), focused, false, 1)
-	names := m.fieldNames()
+	names := fieldNamesFor(e)
 	var positions []int
 	for index, name := range names {
 		positions = append(positions, len(lines)+2)

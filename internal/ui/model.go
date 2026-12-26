@@ -138,6 +138,7 @@ type Model struct {
 	searchCache                             *entrySearchCache
 	navCache                                *navigationCache
 	listCache                               *entryListCache
+	detailCache                             *detailLayoutCache
 	searchOrigin                            *workspace.View
 	service                                 *session.Service
 	store                                   RecentStore
