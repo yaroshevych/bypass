@@ -145,7 +145,7 @@ func TestRunIdentityGrantIsolationTmux(t *testing.T) {
 		e.key("S")
 		e.mustShow("No pending requests")
 	}
-	e.key("Escape")
+	e.escapeClosed("No pending requests")
 	e.key("L")
 	e.mustShow("Vault locked")
 	e.key("Enter")

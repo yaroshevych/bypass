@@ -64,7 +64,7 @@ func TestMilestone4VaultLifecycleTmux(t *testing.T) {
 	e.typeText("DATABASE INFO")
 	e.key("Enter")
 	e.mustShowWrite("DATABASE INFO", "Cipher:", "KDF:")
-	e.key("Escape")
+	e.escapeClosed("DATABASE INFO")
 
 	// Cancel is the default selection in the credential confirmation dialog.
 	e.key("C-p")

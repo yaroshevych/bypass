@@ -170,7 +170,7 @@ func TestInteractiveTextAttachmentPreviewAndDeleteDraft(t *testing.T) {
 	e.mustShow("synthetic preview line one", "synthetic preview line two")
 	e.key("Down")
 	e.mustShow("synthetic preview line three")
-	e.key("Escape")
+	e.escapeClosed("synthetic preview line three")
 	e.mustShow("Seed Entry", name)
 
 	// Delete in the editor draft and cancel the attachment dialog. The row must
@@ -185,7 +185,7 @@ func TestInteractiveTextAttachmentPreviewAndDeleteDraft(t *testing.T) {
 	e.key("Tab")
 	e.key("Enter")
 	e.mustShow("No attachments", "Save", "Cancel")
-	e.key("Escape")
+	e.escapeClosed("No attachments")
 	e.mustShow("Seed Entry", "Attachments (1)")
 
 	// Repeat the removal and save both dialog layers.

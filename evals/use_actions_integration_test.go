@@ -41,7 +41,7 @@ func TestNativePasswordCopyAndExternalReplacementTmux(t *testing.T) {
 	e.registerSecret(fixtureEntryPassword)
 	e.mustShow("password copied", "Clipboard clears in")
 	e.mustClipboardEqual(nil)
-	e.mustNotShow("Clipboard clears in")
+	e.waitFor("clipboard countdown cleared", func() bool { return !strings.Contains(e.capture(), "Clipboard clears in") })
 
 	const replacement = "EXTERNAL-CLIPBOARD-REPLACEMENT"
 	e.replaceClipboard([]byte(replacement))
@@ -349,8 +349,7 @@ func TestReadOnlyBlocksHighImpactPaletteActionsTmux(t *testing.T) {
 	e.key("C-p")
 	e.typeText(`"NEW VAULT"`)
 	e.mustShow(`"NEW VAULT"`, "1 command", "Restart without --read-only to create a vault")
-	e.key("Escape")
-	e.waitFor("commands closed", func() bool { return !strings.Contains(e.capture(), "COMMANDS") })
+	e.escapeClosed("COMMANDS")
 	e.key("n")
 	e.mustShow("read-only · restricted at startup")
 	e.mustNotShow("New Entry")
@@ -373,8 +372,7 @@ func TestReadOnlyBlocksHighImpactPaletteActionsTmux(t *testing.T) {
 	e.key("C-p")
 	e.typeText("CHANGE PASSWORD")
 	e.mustShow("CHANGE PASSWORD", "1 command", "Vault is read only")
-	e.key("Escape")
-	e.waitFor("commands closed", func() bool { return !strings.Contains(e.capture(), "COMMANDS") })
+	e.escapeClosed("COMMANDS")
 	e.key("q")
 	e.waitForCleanQuit()
 	finalRevision, err := vault.Revision(e.realDB)

@@ -22,6 +22,12 @@ func (e *evalSession) initClipboard() {
 	write := `#!/bin/sh
 set -eu
 BYPASS_EVAL_CLIPBOARD=` + shellQuote(e.clipboardPath) + `
+for arg in "$@"; do
+  if [ "$arg" = "--help" ]; then
+    printf '%s\n' 'Usage: wl-copy [options] [--sensitive]'
+    exit 0
+  fi
+done
 umask 077
 tmp="${BYPASS_EVAL_CLIPBOARD}.$$"
 trap 'rm -f "$tmp"' EXIT HUP INT TERM

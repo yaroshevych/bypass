@@ -38,8 +38,7 @@ func TestInteractiveMouseNavigationAndResizedDeleteDialog(t *testing.T) {
 	e.mustShow("Settings…")
 	clickVisibleText(t, e, "Settings…")
 	e.mustShow("SETTINGS", "Macchiato")
-	e.key("Escape")
-	e.waitFor("settings palette closed", func() bool { return !strings.Contains(e.capture(), "SETTINGS") })
+	e.escapeClosed("SETTINGS")
 	e.mustShow("Seed Entry")
 
 	// Cancel and confirm the entry dialog at two terminal sizes by clicking its

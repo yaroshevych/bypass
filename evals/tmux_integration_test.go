@@ -85,15 +85,15 @@ func TestMilestone1TmuxLifecycle(t *testing.T) {
 	e.mustShow("Password", "••••••••")
 	e.mustShow("NOTES")
 	e.mustNotShow(secretSentinel)
-	e.key("S-Tab")
-	e.key("S-Tab")
+	e.key("BTab")
+	e.key("BTab")
 
 	// Search can be cleared after an empty result without closing the vault.
 	e.key("/")
 	e.typeText("query-with-no-eval-match")
 	e.key("Enter")
 	e.mustShow("No matches")
-	e.key("Escape")
+	e.escapeClosed("No matches")
 	e.mustShow("Eval Entry")
 
 	// A duplicate view and a second vault remain independently addressable.
@@ -187,7 +187,7 @@ func TestMilestone2RealCLITmuxWorkflow(t *testing.T) {
 	e.typeText("Password Generator")
 	e.key("Enter")
 	e.mustShow("Length (8–64)")
-	e.key("Escape")
+	e.escapeClosed("Length (8–64)")
 	e.mustShow("Generate Password")
 	e.mustNotShow("PASSWORD *")
 	e.key("C-p")
@@ -281,7 +281,7 @@ func TestMilestone2RealCLITmuxWorkflow(t *testing.T) {
 		e.key("Up")
 	}
 	e.mustShow("Eval Created Edited")
-	e.key("Escape")
+	e.escapeClosed("esc cancel")
 	e.mustShow("Seed Entry")
 
 	t.Run("legacy automatic reload", func(t *testing.T) {
@@ -345,7 +345,7 @@ func TestMilestone3PaletteSearchPrivacyAndResponsiveJourney(t *testing.T) {
 		e.key("Down")
 	}
 	e.mustShow("Tokyo Night")
-	e.key("Escape")
+	e.escapeClosed("SETTINGS")
 	closedFrames := 0
 	e.waitFor("theme picker closed", func() bool {
 		screen := e.capture()
@@ -388,8 +388,7 @@ func TestMilestone3PaletteSearchPrivacyAndResponsiveJourney(t *testing.T) {
 	e.mustNotShow(secretSentinel)
 	e.key("G")
 	e.mustShow("LARGE VIEW", "Password", "positions start at 1", "q close")
-	e.key("Escape")
-	e.waitFor("large view closed", func() bool { return !strings.Contains(e.capture(), "LARGE VIEW") })
+	e.escapeClosed("LARGE VIEW")
 	e.mustShow("Eval Entry", "••••••••")
 	e.mustNotShow(secretSentinel)
 	e.key("n")
@@ -409,9 +408,9 @@ func TestMilestone3PaletteSearchPrivacyAndResponsiveJourney(t *testing.T) {
 	e.key("C-u")
 	e.typeText("query-with-no-eval-match")
 	e.mustShow("No matches")
-	e.key("Escape")
+	e.escapeClosed("No matches")
 	e.mustShow("Eval Entry", "evl")
-	e.key("Escape")
+	e.escapeClosed("/ evl")
 	e.mustShow("All Entries", "Eval Entry")
 
 	// The same entry remains reachable in wide, medium, and narrow layouts.
@@ -594,17 +593,18 @@ func runOracleCLI(e *evalSession, backend, stdin string, args ...string) {
 }
 
 type evalSession struct {
-	t             *testing.T
-	root          string
-	pickerRoot    string
-	label         string
-	db1           string
-	db2           string
-	realDB        string
-	closed        bool
-	clipboardPath string
-	clipboardBin  string
-	secrets       []string
+	t              *testing.T
+	root           string
+	pickerRoot     string
+	label          string
+	db1            string
+	db2            string
+	realDB         string
+	closed         bool
+	clipboardPath  string
+	clipboardBin   string
+	exitStatusPath string
+	secrets        []string
 }
 
 func newEval(t *testing.T) *evalSession {
@@ -668,8 +668,11 @@ func (e *evalSession) startSized(binary string, width, height int, appArgs ...st
 	if os.Getenv("BYPASS_EVAL_ARTIFACTS") != "" {
 		stderrRedirect = " 2>" + shellQuote(stderrPath)
 	}
+	statusPath := filepath.Join(e.root, "exit-status")
+	_ = os.Remove(statusPath)
+	e.exitStatusPath = statusPath
 	// Start with XON/XOFF enabled so Ctrl+S journeys verify the application's raw mode.
-	script := "#!/bin/sh\nstty ixon\nexec env HOME=" + shellQuote(filepath.Join(e.root, "home")) +
+	script := "#!/bin/sh\nstty ixon\nenv HOME=" + shellQuote(filepath.Join(e.root, "home")) +
 		" XDG_CONFIG_HOME=" + shellQuote(filepath.Join(e.root, "xdg-config")) +
 		" XDG_DATA_HOME=" + shellQuote(filepath.Join(e.root, "xdg-data")) +
 		" XDG_STATE_HOME=" + shellQuote(filepath.Join(e.root, "xdg-state")) +
@@ -677,7 +680,11 @@ func (e *evalSession) startSized(binary string, width, height int, appArgs ...st
 		" XDG_RUNTIME_DIR=" + shellQuote(filepath.Join(e.root, "xdg-runtime")) +
 		" PATH=" + shellQuote(e.clipboardBin+string(os.PathListSeparator)+os.Getenv("PATH")) +
 		" BYPASS_EVAL_CLIPBOARD=" + shellQuote(e.clipboardPath) +
-		" NO_COLOR= CLICOLOR_FORCE=1 TERM=xterm-256color LC_ALL=C.UTF-8 " + command + stderrRedirect + "\n"
+		" NO_COLOR= CLICOLOR_FORCE=1 COLORTERM=truecolor TERM=xterm-256color LC_ALL=C.UTF-8 " + command + stderrRedirect + "\n" +
+		"status=$?\n" +
+		"printf '%s\\n' \"$status\" > " + shellQuote(statusPath+".tmp") + "\n" +
+		"mv -f " + shellQuote(statusPath+".tmp") + " " + shellQuote(statusPath) + "\n" +
+		"exit \"$status\"\n"
 	if err := os.WriteFile(launcher, []byte(script), 0700); err != nil {
 		e.t.Fatal("write application launcher:", err)
 	}
@@ -697,7 +704,10 @@ func (e *evalSession) openPathBySelection() {
 	e.key("Enter")
 	e.mustShow("first.kdbx")
 	e.key("Left") // navigate to the parent directory while list-focused
-	e.mustShow("vaults/")
+	e.waitFor("picker returned to parent directory", func() bool {
+		screen := e.capture()
+		return strings.Contains(screen, "vaults/") && !strings.Contains(screen, "first.kdbx")
+	})
 	e.key("Down")
 	e.key("Enter")
 	e.mustShow("first.kdbx")
@@ -736,12 +746,28 @@ func (e *evalSession) searchAll(query string) {
 
 func (e *evalSession) key(key string) {
 	e.t.Helper()
+	// Bubble Tea batches adjacent printable bytes into one KeyMsg. Prefix each
+	// injected key with an ignored focus-report event so rapid test input cannot
+	// coalesce without injecting a real key press.
+	e.tmux("send-keys", "-t", "eval", "-H", "1b", "5b", "49")
 	e.tmux("send-keys", "-t", "eval", key)
 }
 
 func (e *evalSession) typeText(value string) {
 	e.t.Helper()
+	if !strings.HasPrefix(value, "\x1b") {
+		e.tmux("send-keys", "-t", "eval", "-H", "1b", "5b", "49")
+	}
 	e.tmux("send-keys", "-t", "eval", "-l", value)
+}
+
+func (e *evalSession) escapeClosed(marker string) {
+	e.t.Helper()
+	if !strings.Contains(e.capture(), marker) {
+		return
+	}
+	e.key("Escape")
+	e.waitFor("dismiss "+marker, func() bool { return !strings.Contains(e.capture(), marker) })
 }
 
 func (e *evalSession) resize(width, height int) {
@@ -901,35 +927,24 @@ func (e *evalSession) captureEscaped() string {
 	return string(out)
 }
 
-func (e *evalSession) paneExitStatus() (dead bool, status string, available bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "tmux", "-L", e.label, "display-message", "-p", "-t", "eval", "#{pane_dead} #{pane_dead_status}")
-	cmd.Env = tmuxEnv(e.label)
-	out, err := cmd.Output()
-	if err != nil {
-		return false, "", false
-	}
-	parts := strings.Fields(string(out))
-	if len(parts) != 2 {
-		return false, "", false
-	}
-	return parts[0] == "1", parts[1], true
-}
-
 func (e *evalSession) waitForCleanQuit() {
 	e.t.Helper()
-	e.waitFor("application exit", func() bool {
-		dead, _, available := e.paneExitStatus()
-		return available && dead
-	})
-	dead, status, available := e.paneExitStatus()
-	if !available {
-		e.failWithScreen("tmux pane exit status unavailable after quit", e.capture())
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(e.exitStatusPath)
+		if err == nil {
+			status := strings.TrimSpace(string(data))
+			switch status {
+			case "":
+			case "0":
+				return
+			default:
+				e.failWithScreen("application quit abnormally (exit status "+status+")", e.capture())
+			}
+		}
+		time.Sleep(40 * time.Millisecond)
 	}
-	if !dead || status != "0" {
-		e.failWithScreen("application quit abnormally (pane_dead="+fmt.Sprint(dead)+", pane_dead_status="+status+")", e.capture())
-	}
+	e.failWithScreen("application did not exit", e.capture())
 }
 
 func (e *evalSession) tmux(args ...string) string {

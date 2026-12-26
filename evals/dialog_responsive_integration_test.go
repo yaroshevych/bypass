@@ -32,10 +32,10 @@ func TestCommandAndThemeDialogsInSmallTerminal(t *testing.T) {
 		e.typeText("Settings")
 		e.key("Enter")
 		e.mustShow("SETTINGS", "Macchiato")
-		e.key("Escape")
+		e.escapeClosed("SETTINGS")
 		e.waitFor("theme dialog to close", func() bool {
 			screen := e.capture()
-			return strings.Contains(screen, "VAULTS") && !strings.Contains(screen, "SETTINGS") && !strings.Contains(screen, "COMMANDS")
+			return strings.Contains(screen, "VAULTS") && !strings.Contains(screen, "COMMANDS")
 		})
 	}
 }
